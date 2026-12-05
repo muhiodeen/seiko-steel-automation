@@ -1,0 +1,955 @@
+{
+  "name": "Seiko Quote",
+  "nodes": [
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "515fe088-4713-416d-8351-7269cb27560e",
+              "leftValue": "={{ $json.Status }}",
+              "rightValue": "Ready",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        624,
+        0
+      ],
+      "id": "c4b94889-fb20-439f-8801-d10a5261c200",
+      "name": "Is Status Ready"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r['Quote No']);\nif (rows.length === 0) throw new Error('Quote has no items');\n\nconst quoteNo = String(rows[0]['Quote No']);\nif (rows.some(r => String(r['Quote No']) !== quoteNo)) {\n  throw new Error('Items from more than one quote found. Process one quote at a time.');\n}\n\nconst headers = $('Is Status Ready').all().map(i => i.json);\nconst header = headers.find(h => String(h['Quote No']) === quoteNo);\nif (!header) throw new Error('No quote row found for ' + quoteNo);\n\nconst num = (v) => Number(String(v ?? '').replace(/,/g, ''));\nconst r2 = (n) => Math.round(n * 100) / 100;\nconst txt = (v) => String(v ?? '').trim();\n\nconst email = txt(header['Receiver Email']);\nif (!/^\\S+@\\S+\\.\\S+$/.test(email)) throw new Error('Invalid or missing Receiver Email for ' + quoteNo);\nfor (const f of ['Company', 'Date', 'Validity Days', 'Tax Mode']) {\n  if (!txt(header[f])) throw new Error(f + ' is empty for quote ' + quoteNo);\n}\n\nconst months = ['January','February','March','April','May','June','July','August','September','October','November','December'];\nconst m = txt(header['Date']).match(/^(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4})$/);\nif (!m || Number(m[2]) < 1 || Number(m[2]) > 12) {\n  throw new Error('Date must look like 03-11-2026 for quote ' + quoteNo);\n}\nconst dateLong = m[1].padStart(2, '0') + ' ' + months[Number(m[2]) - 1] + ' ' + m[3];\n\nconst items = rows.map(r => {\n  const qty = num(r['Qty']);\n  const price = num(r['Unit Price']);\n  return {\n    name: txt(r['Item Name']),\n    size: txt(r['Size']),\n    configuration: txt(r['Configuration']),\n    material: txt(r['Material']),\n    finishing: txt(r['Finishing']),\n    other: txt(r['Other Details']),\n    unit: txt(r['Unit']),\n    qty, price,\n    total: r2(qty * price),\n  };\n});\n\nif (items.some(i => !i.name)) throw new Error('An item has no Item Name in ' + quoteNo);\nif (items.some(i => isNaN(i.qty) || i.qty <= 0 || isNaN(i.price) || i.price <= 0)) {\n  throw new Error('Check Qty and Unit Price for ' + quoteNo);\n}\n\nconst subtotal = r2(items.reduce((s, i) => s + i.total, 0));\n\nconst taxMode = txt(header['Tax Mode']);\nconst taxPct = num(header['Tax %']) || 0;\nif (!['Added', 'Included', 'None'].includes(taxMode)) {\n  throw new Error('Tax Mode must be Added, Included or None for ' + quoteNo);\n}\nif (taxMode !== 'None' && !(taxPct > 0)) {\n  throw new Error('Tax % is required when Tax Mode is ' + taxMode + ' for ' + quoteNo);\n}\n\nlet tax = 0;\nlet grandTotal = subtotal;\nif (taxMode === 'Added') {\n  tax = r2(subtotal * taxPct / 100);\n  grandTotal = r2(subtotal + tax);\n} else if (taxMode === 'Included') {\n  tax = r2(subtotal * taxPct / (100 + taxPct));\n}\n\nreturn [{ json: {\n  quoteNo: header['Quote No'],\n  company: header['Company'],\n  attention: txt(header['Attention']),\n  receiverEmail: email,\n  date: txt(header['Date']),\n  dateLong,\n  customerRef: txt(header['Customer Ref']),\n  revisionOf: txt(header['Revision Of']),\n  validityDays: header['Validity Days'],\n  deliveryDetails: txt(header['Delivery Details']),\n  deliveryTime: txt(header['Delivery Time']),\n  paymentTerms: txt(header['Payment Terms']),\n  useStandardTerms: txt(header['Standard Terms']) !== 'No',\n  extraTerms: txt(header['Extra Terms']).split(/\\r?\\n/).map(s => s.trim()).filter(Boolean),\n  items, subtotal, taxMode, taxPct, tax, grandTotal\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        -80
+      ],
+      "id": "6f05162e-bd6a-408d-9f2f-92ba13778d95",
+      "name": "Calculate Totals"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "html",
+        "options": {
+          "fileName": "index.html"
+        }
+      },
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1664,
+        -80
+      ],
+      "id": "0e63322f-a415-4765-8a7e-728e6fe40b7f",
+      "name": "Make HTML File"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://gotenberg:3000/forms/chromium/convert/html",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "printBackground",
+              "value": "true"
+            },
+            {
+              "name": "preferCssPageSize",
+              "value": "false"
+            },
+            {
+              "name": "paperWidth",
+              "value": "8.27"
+            },
+            {
+              "name": "paperHeight",
+              "value": "11.7"
+            },
+            {
+              "name": "landscape",
+              "value": "false"
+            },
+            {
+              "name": "marginTop",
+              "value": "0.5"
+            },
+            {
+              "name": "marginBottom",
+              "value": "0.5"
+            },
+            {
+              "name": "marginLeft",
+              "value": "0.5"
+            },
+            {
+              "name": "marginRight",
+              "value": "0.5"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "pdf"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1856,
+        -80
+      ],
+      "id": "f3be08f5-4356-4cc1-8a64-51009a0af582",
+      "name": "Generate PDF"
+    },
+    {
+      "parameters": {
+        "inputDataFieldName": "pdf",
+        "name": "={{ $('Calculate Totals').first().json.quoteNo }}.pdf",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "list"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2048,
+        -80
+      ],
+      "id": "6060af3d-f9aa-49d3-82ad-b5e44d1e0b27",
+      "name": "Save PDF to Drive",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Drive OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "sendTo": "you@example.com",
+        "subject": "=Approve quotation {{ $('Calculate Totals').first().json.quoteNo }} for {{ $('Calculate Totals').first().json.company }}",
+        "message": "=Please review the quotation and approve to send it to the customer. {{ $json.webViewLink }}",
+        "approvalOptions": {
+          "values": {
+            "approveLabel": "Send to Customer"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2256,
+        -80
+      ],
+      "id": "7272baf1-383a-40a4-ba27-29edd14c165e",
+      "name": "Ask Approval",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Calculate Totals').first().json.receiverEmail }}",
+        "subject": "=Quotation {{ $('Calculate Totals').first().json.quoteNo }} from Seiko Steel Furniture House",
+        "message": "=<div style=\"font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #333; line-height: 1.6;\">\n  <p>Dear {{ $('Calculate Totals').first().json.attention || 'Sir/Madam' }},</p>\n\n  <p>Thank you for your enquiry. Please find our quotation attached. The details are below.</p>\n\n  <table style=\"border-collapse: collapse; margin: 14px 0;\">\n    <tr><td style=\"padding: 3px 24px 3px 0; color: #777;\">Quotation No</td><td>{{ $('Calculate Totals').first().json.quoteNo }}</td></tr>\n    <tr><td style=\"padding: 3px 24px 3px 0; color: #777;\">Date</td><td>{{ $('Calculate Totals').first().json.dateLong }}</td></tr>\n    <tr><td style=\"padding: 3px 24px 3px 0; color: #777;\">Valid for</td><td>{{ $('Calculate Totals').first().json.validityDays }} days from the date of issue</td></tr>\n    <tr><td style=\"padding: 3px 24px 3px 0; color: #777;\">Total Amount</td><td>PKR {{ Number($('Calculate Totals').first().json.grandTotal).toLocaleString('en-US') }}</td></tr>\n  </table>\n\n  <p>Please let us know if you need any clarification. For any questions, reply to this email or call us on +92-XXX-XXXXXXX.</p>\n\n  <p>Regards,<br>\n  <b>Seiko Steel Furniture House</b><br>\n  +92-XXX-XXXXXXX<br>\n  sales@seikosteel.com</p>\n\n  <img src=\"https://seikosteel.com/email-assets/seiko-logo.png\" alt=\"Seiko Steel Furniture House\" width=\"110\" style=\"display:block; margin-top:6px;\">\n</div>",
+        "options": {
+          "appendAttribution": false,
+          "attachmentsUi": {
+            "attachmentsBinary": [
+              {}
+            ]
+          },
+          "replyTo": "sales@seikosteel.com"
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2688,
+        -80
+      ],
+      "id": "677725d4-99c4-4577-9c82-6b9c7718cf22",
+      "name": "Email Customer",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: {}, binary: { data: $('Generate PDF').first().binary.pdf } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        -80
+      ],
+      "id": "575100f0-09f4-478a-af7d-78db3aeb5887",
+      "name": "Restore PDF"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Sent",
+            "Quote No": "={{ $('Calculate Totals').first().json.quoteNo }}"
+          },
+          "matchingColumns": [
+            "Quote No"
+          ],
+          "schema": [
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Attention",
+              "displayName": "Attention",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Receiver Email",
+              "displayName": "Receiver Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Quote No",
+              "displayName": "Quote No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Customer Ref",
+              "displayName": "Customer Ref",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Revision Of",
+              "displayName": "Revision Of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Validity Days",
+              "displayName": "Validity Days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Delivery Details",
+              "displayName": "Delivery Details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Delivery Time",
+              "displayName": "Delivery Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Payment Terms",
+              "displayName": "Payment Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Tax Mode",
+              "displayName": "Tax Mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Tax %",
+              "displayName": "Tax %",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Standard Terms",
+              "displayName": "Standard Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Extra Terms",
+              "displayName": "Extra Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2896,
+        -80
+      ],
+      "id": "6261087f-3c7a-43d8-a1d2-c5efa9e5a7aa",
+      "name": "Mark As Sent",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Pending",
+            "Quote No": "={{ $('Calculate Totals').first().json.quoteNo }}"
+          },
+          "matchingColumns": [
+            "Quote No"
+          ],
+          "schema": [
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Attention",
+              "displayName": "Attention",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Receiver Email",
+              "displayName": "Receiver Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Quote No",
+              "displayName": "Quote No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Customer Ref",
+              "displayName": "Customer Ref",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Revision Of",
+              "displayName": "Revision Of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Validity Days",
+              "displayName": "Validity Days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Delivery Details",
+              "displayName": "Delivery Details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Delivery Time",
+              "displayName": "Delivery Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Payment Terms",
+              "displayName": "Payment Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Tax Mode",
+              "displayName": "Tax Mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Tax %",
+              "displayName": "Tax %",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Standard Terms",
+              "displayName": "Standard Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Extra Terms",
+              "displayName": "Extra Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1248,
+        -80
+      ],
+      "id": "5553b810-0010-4ff5-9a0d-fbb99bb2ff7b",
+      "name": "Mark Pending",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        48,
+        0
+      ],
+      "id": "44c69009-ae3e-4967-8034-72c3ab548a0c",
+      "name": "Run Manually"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        464,
+        0
+      ],
+      "id": "4444d158-95ae-40aa-b480-bf0ff05660c9",
+      "name": "Limit"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Status",
+              "lookupValue": "Ready"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        256,
+        0
+      ],
+      "id": "3b530fa4-879e-43eb-8a7d-9b359eed8e2a",
+      "name": "Get Ready Quotes",
+      "alwaysOutputData": false,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 498424863,
+          "mode": "list"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Quote No",
+              "lookupValue": "={{ $json['Quote No'] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        832,
+        -80
+      ],
+      "id": "e861463b-f7d1-486d-b1a7-cf7c67113ac6",
+      "name": "Get Quote Items",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const LOGO_IMAGE = 'PASTE_LOGO_BASE64_HERE';\n\n\n// ====== EDIT THESE ======\nconst COMPANY = {\n  name: 'Seiko Steel Furniture House',\n  address: 'Plot 119, College Road, Samnabad, Faisalabad, Pakistan',\n  phones: '+92-XXX-XXXXXXX',\n  email: 'sales@seikosteel.com',\n};\nconst SIGNER_NAME = 'Authorized Signatory';\nconst SIGNER_TITLE = 'Company Officer';\nconst STANDARD_TERMS = [\n  'Prices quoted are valid for the items specified above only.',\n];\nconst DISCLAIMER = 'This is a computer-generated quotation. For any queries, please contact sales@seikosteel.com.';\n// ========================\n\nconst d = $('Calculate Totals').first().json;\n\nconst esc = (s) => String(s ?? '')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst money = (n) => Number(n).toLocaleString('en-US', {\n  minimumFractionDigits: 0, maximumFractionDigits: 2 });\nconst line = (v, cls = '') => v ? `<div class=\"${cls}\">${esc(v)}</div>` : '';\nconst metaRow = (label, v, cls = '') => v\n  ? `<tr><td class=\"label\">${label}</td><td class=\"${cls}\">${esc(v)}</td></tr>` : '';\n\nconst flat = (s) => String(s ?? '').split(/\\r?\\n/).map(x => x.trim()).filter(Boolean).join(' / ');\nconst part = (label, v) => {\n  const t = flat(v);\n  return t ? `<span class=\"k\">${label}:</span> ${esc(t)}` : '';\n};\nconst details = (it) => [\n  part('Size', it.size),\n  part('Configuration', it.configuration),\n  part('Material', it.material),\n  part('Finishing', it.finishing),\n  it.other ? esc(flat(it.other)) : '',\n].filter(Boolean).join('<span class=\"sep\"> | </span>');\n\nconst rows = d.items.map((it, i) => {\n  const det = details(it);\n  return `\n      <tr>\n        <td class=\"c\">${i + 1}</td>\n        <td>\n          <div class=\"name\">${esc(it.name)}</div>\n          ${det ? `<div class=\"spec\">${det}</div>` : ''}\n        </td>\n        <td class=\"r\">${esc(it.qty)}${it.unit ? ' ' + esc(it.unit) : ''}</td>\n        <td class=\"r\">${money(it.price)}</td>\n        <td class=\"r\">${money(it.total)}</td>\n      </tr>`;\n}).join('');\n\nconst totalRows = d.taxMode === 'Added'\n  ? `<tr><td colspan=\"4\" class=\"r\">Subtotal</td><td class=\"r\">PKR ${money(d.subtotal)}</td></tr>\n     <tr><td colspan=\"4\" class=\"r\">Tax (${esc(d.taxPct)}%)</td><td class=\"r\">PKR ${money(d.tax)}</td></tr>\n     <tr><td colspan=\"4\" class=\"r big\">Total</td><td class=\"r big\">PKR ${money(d.grandTotal)}</td></tr>`\n  : `<tr><td colspan=\"4\" class=\"r big\">Total</td><td class=\"r big\">PKR ${money(d.grandTotal)}</td></tr>`;\n\nconst terms = [];\nif (d.useStandardTerms) terms.push(...STANDARD_TERMS);\nconst delivery = [d.deliveryDetails, d.deliveryTime].filter(Boolean).join(' | ');\nif (delivery) terms.push('Delivery: ' + delivery);\nif (d.paymentTerms) terms.push('Payment Terms: ' + d.paymentTerms);\nif (d.taxMode === 'Included') terms.push('Prices are inclusive of ' + d.taxPct + '% Tax.');\nterms.push(...d.extraTerms);\nconst termsHtml = terms.length\n  ? `<div class=\"terms\"><div class=\"th\">Terms &amp; Conditions</div><ul>${terms.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`\n  : '<div class=\"terms\"></div>';\n\nconst logo = LOGO_IMAGE.includes('PASTE_LOGO')\n  ? ''\n  : `<img src=\"${LOGO_IMAGE}\" style=\"height:60px; margin-right:12px;\" />`;\n\nconst html = `<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n<style>\n  @page { size: A4 portrait; margin: 12mm; }\n  * { box-sizing: border-box; }\n  html, body { width: 186mm; }\n  body { margin: 0; font-family: Arial, Helvetica, sans-serif; font-size: 12px; line-height: 1.35; color: #333; }\n  .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #222; padding-bottom: 8px; }\n  .brand { display: flex; align-items: center; }\n  .brand h1 { margin: 0 0 3px 0; font-size: 17px; color: #111; }\n  .title { font-size: 22px; letter-spacing: 3px; color: #111; }\n  .meta { display: flex; justify-content: space-between; align-items: flex-start; margin: 12px 0; }\n  .meta table td { padding: 1px 10px 1px 0; }\n  .label { color: #777; }\n  .hl { font-size: 13px; color: #111; }\n  table.items { width: 100%; border-collapse: collapse; margin-top: 6px; table-layout: fixed; }\n  table.items th { background: #333; color: #fff; padding: 6px 8px; text-align: left; font-weight: normal; font-size: 11px; }\n  table.items td { border-bottom: 1px solid #ddd; padding: 6px 8px; vertical-align: top; }\n  table.items th.r, table.items td.r { text-align: right; }\n  table.items th.c, table.items td.c { text-align: center; }\n  table.items tr { page-break-inside: avoid; }\n  table.items tfoot { display: table-row-group; }\n  .name { font-size: 12.5px; color: #111; }\n  .spec { font-size: 11px; color: #666; margin-top: 2px; line-height: 1.45; }\n  .spec .k { color: #333; }\n  .sep { color: #bbb; }\n  table.items tfoot td { background: #f2f2f2; border-bottom: none; padding: 6px 8px; color: #111; }\n  table.items tfoot tr:first-child td { border-top: 1px solid #333; }\n  table.items tfoot tr:last-child td { border-bottom: 1px solid #333; }\n  table.items tfoot td.big { font-size: 13px; }\n  .bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-top: 18px; page-break-inside: avoid; }\n  .terms { flex: 1; }\n  .terms .th { color: #111; font-size: 12.5px; margin-bottom: 3px; }\n  .terms ul { margin: 0; padding-left: 16px; }\n  .terms li { margin-bottom: 2px; }\n  .sign { text-align: right; min-width: 170px; margin-left: auto; }\n  .sign .authby { font-size: 10px; color: #777; text-transform: uppercase; letter-spacing: 1px; }\n  .sign .signame { margin-top: 3px; font-size: 13px; color: #111; }\n  .sign .role { font-size: 11px; color: #777; }\n  .note { margin-top: 22px; text-align: center; font-size: 10px; color: #888; }\n</style></head><body>\n\n  <div class=\"top\">\n    <div class=\"brand\">\n      ${logo}\n      <div>\n        <h1>${esc(COMPANY.name)}</h1>\n        <div>${esc(COMPANY.address)}</div>\n        <div>${esc(COMPANY.phones)}</div>\n        <div>${esc(COMPANY.email)}</div>\n      </div>\n    </div>\n    <div class=\"title\">QUOTATION</div>\n  </div>\n\n  <div class=\"meta\">\n    <div>\n      <div class=\"label\">Quotation For</div>\n      ${line(d.attention, 'hl')}\n      ${line(d.company, d.attention ? '' : 'hl')}\n    </div>\n    <table>\n      ${metaRow('Quotation No', d.quoteNo, 'hl')}\n      ${metaRow('Date', d.dateLong)}\n      ${metaRow('Validity', d.validityDays + ' days from the date of issue')}\n      ${metaRow('Customer Ref', d.customerRef)}\n      ${metaRow('Revision Of', d.revisionOf)}\n    </table>\n  </div>\n\n  <table class=\"items\">\n    <thead>\n      <tr>\n        <th class=\"c\" style=\"width:64px; white-space:nowrap; padding-left:4px; padding-right:4px\">Item No.</th>\n        <th>Description</th>\n        <th class=\"r\" style=\"width:64px\">Qty</th>\n        <th class=\"r\" style=\"width:100px\">Unit Price (PKR)</th>\n        <th class=\"r\" style=\"width:110px\">Total (PKR)</th>\n      </tr>\n    </thead>\n    <tbody>${rows}\n    </tbody>\n    <tfoot>\n      ${totalRows}\n    </tfoot>\n  </table>\n\n  <div class=\"bottom\">\n    ${termsHtml}\n    <div class=\"sign\">\n      <div class=\"authby\">Authorized by</div>\n      <div class=\"signame\">${esc(SIGNER_NAME)}</div>\n      <div class=\"role\">${esc(SIGNER_TITLE)}</div>\n    </div>\n  </div>\n\n  <div class=\"note\">${esc(DISCLAIMER)}</div>\n\n</body></html>`;\n\nreturn [{ json: { ...d, html } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        -80
+      ],
+      "id": "b580e1b6-21d4-487f-aa92-5070b5e3ceff",
+      "name": "Build Quote HTML"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Is Status Ready": {
+      "main": [
+        [
+          {
+            "node": "Get Quote Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Totals": {
+      "main": [
+        [
+          {
+            "node": "Mark Pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make HTML File": {
+      "main": [
+        [
+          {
+            "node": "Generate PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate PDF": {
+      "main": [
+        [
+          {
+            "node": "Save PDF to Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save PDF to Drive": {
+      "main": [
+        [
+          {
+            "node": "Ask Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Approval": {
+      "main": [
+        [
+          {
+            "node": "Restore PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore PDF": {
+      "main": [
+        [
+          {
+            "node": "Email Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Customer": {
+      "main": [
+        [
+          {
+            "node": "Mark As Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark As Sent": {
+      "main": [
+        []
+      ]
+    },
+    "Mark Pending": {
+      "main": [
+        [
+          {
+            "node": "Build Quote HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manually": {
+      "main": [
+        [
+          {
+            "node": "Get Ready Quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "Is Status Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Ready Quotes": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Quote Items": {
+      "main": [
+        [
+          {
+            "node": "Calculate Totals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Quote HTML": {
+      "main": [
+        [
+          {
+            "node": "Make HTML File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "nodeGroups": [],
+  "tags": []
+}
