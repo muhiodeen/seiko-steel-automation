@@ -37,13 +37,13 @@
     },
     {
       "parameters": {
-        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r['Quote No']);\nif (rows.length === 0) throw new Error('Quote has no items');\n\nconst quoteNo = String(rows[0]['Quote No']);\nif (rows.some(r => String(r['Quote No']) !== quoteNo)) {\n  throw new Error('Items from more than one quote found. Process one quote at a time.');\n}\n\nconst headers = $('Is Status Ready').all().map(i => i.json);\nconst header = headers.find(h => String(h['Quote No']) === quoteNo);\nif (!header) throw new Error('No quote row found for ' + quoteNo);\n\nconst num = (v) => Number(String(v ?? '').replace(/,/g, ''));\nconst r2 = (n) => Math.round(n * 100) / 100;\nconst txt = (v) => String(v ?? '').trim();\n\nconst email = txt(header['Receiver Email']);\nif (!/^\\S+@\\S+\\.\\S+$/.test(email)) throw new Error('Invalid or missing Receiver Email for ' + quoteNo);\nfor (const f of ['Company', 'Date', 'Validity Days', 'Tax Mode']) {\n  if (!txt(header[f])) throw new Error(f + ' is empty for quote ' + quoteNo);\n}\n\nconst months = ['January','February','March','April','May','June','July','August','September','October','November','December'];\nconst m = txt(header['Date']).match(/^(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4})$/);\nif (!m || Number(m[2]) < 1 || Number(m[2]) > 12) {\n  throw new Error('Date must look like 03-11-2026 for quote ' + quoteNo);\n}\nconst dateLong = m[1].padStart(2, '0') + ' ' + months[Number(m[2]) - 1] + ' ' + m[3];\n\nconst items = rows.map(r => {\n  const qty = num(r['Qty']);\n  const price = num(r['Unit Price']);\n  return {\n    name: txt(r['Item Name']),\n    size: txt(r['Size']),\n    configuration: txt(r['Configuration']),\n    material: txt(r['Material']),\n    finishing: txt(r['Finishing']),\n    other: txt(r['Other Details']),\n    unit: txt(r['Unit']),\n    qty, price,\n    total: r2(qty * price),\n  };\n});\n\nif (items.some(i => !i.name)) throw new Error('An item has no Item Name in ' + quoteNo);\nif (items.some(i => isNaN(i.qty) || i.qty <= 0 || isNaN(i.price) || i.price <= 0)) {\n  throw new Error('Check Qty and Unit Price for ' + quoteNo);\n}\n\nconst subtotal = r2(items.reduce((s, i) => s + i.total, 0));\n\nconst taxMode = txt(header['Tax Mode']);\nconst taxPct = num(header['Tax %']) || 0;\nif (!['Added', 'Included', 'None'].includes(taxMode)) {\n  throw new Error('Tax Mode must be Added, Included or None for ' + quoteNo);\n}\nif (taxMode !== 'None' && !(taxPct > 0)) {\n  throw new Error('Tax % is required when Tax Mode is ' + taxMode + ' for ' + quoteNo);\n}\n\nlet tax = 0;\nlet grandTotal = subtotal;\nif (taxMode === 'Added') {\n  tax = r2(subtotal * taxPct / 100);\n  grandTotal = r2(subtotal + tax);\n} else if (taxMode === 'Included') {\n  tax = r2(subtotal * taxPct / (100 + taxPct));\n}\n\nreturn [{ json: {\n  quoteNo: header['Quote No'],\n  company: header['Company'],\n  attention: txt(header['Attention']),\n  receiverEmail: email,\n  date: txt(header['Date']),\n  dateLong,\n  customerRef: txt(header['Customer Ref']),\n  revisionOf: txt(header['Revision Of']),\n  validityDays: header['Validity Days'],\n  deliveryDetails: txt(header['Delivery Details']),\n  deliveryTime: txt(header['Delivery Time']),\n  paymentTerms: txt(header['Payment Terms']),\n  useStandardTerms: txt(header['Standard Terms']) !== 'No',\n  extraTerms: txt(header['Extra Terms']).split(/\\r?\\n/).map(s => s.trim()).filter(Boolean),\n  items, subtotal, taxMode, taxPct, tax, grandTotal\n}}];"
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r['Quote No']);\nif (rows.length === 0) throw new Error('Quote has no items');\n\nconst quoteNo = String(rows[0]['Quote No']);\nif (rows.some(r => String(r['Quote No']) !== quoteNo)) {\n  throw new Error('Items from more than one quote found. Process one quote at a time.');\n}\n\nconst headers = $('Is Status Ready').all().map(i => i.json);\nconst header = headers.find(h => String(h['Quote No']) === quoteNo);\nif (!header) throw new Error('No quote row found for ' + quoteNo);\n\nconst num = (v) => Number(String(v ?? '').replace(/,/g, ''));\nconst r2 = (n) => Math.round(n * 100) / 100;\nconst txt = (v) => String(v ?? '').trim();\n\n// Required: Company, Date, Validity Days, Tax Mode. Attention and email are optional.\nfor (const f of ['Company', 'Date', 'Validity Days', 'Tax Mode']) {\n  if (!txt(header[f])) throw new Error(f + ' is empty for quote ' + quoteNo);\n}\nconst email = txt(header['Receiver Email']);\nif (email && !/^\\S+@\\S+\\.\\S+$/.test(email)) {\n  throw new Error('Receiver Email looks wrong for ' + quoteNo);\n}\n\nconst months = ['January','February','March','April','May','June','July','August','September','October','November','December'];\nconst m = txt(header['Date']).match(/^(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4})$/);\nif (!m || Number(m[2]) < 1 || Number(m[2]) > 12) {\n  throw new Error('Date must look like 03-11-2026 for quote ' + quoteNo);\n}\nconst dateLong = m[1].padStart(2, '0') + ' ' + months[Number(m[2]) - 1] + ' ' + m[3];\n\nconst items = rows.map(r => {\n  const qty = num(r['Qty']);\n  const price = num(r['Unit Price']);\n  return {\n    name: txt(r['Item Name']),\n    size: txt(r['Size']),\n    configuration: txt(r['Configuration']),\n    material: txt(r['Material']),\n    finishing: txt(r['Finishing']),\n    other: txt(r['Other Details']),\n    unit: txt(r['Unit']),\n    qty, price,\n    total: r2(qty * price),\n  };\n});\n\nif (items.some(i => !i.name)) throw new Error('An item has no Item Name in ' + quoteNo);\nif (items.some(i => isNaN(i.qty) || i.qty <= 0 || isNaN(i.price) || i.price <= 0)) {\n  throw new Error('Check Qty and Unit Price for ' + quoteNo);\n}\n\nconst subtotal = r2(items.reduce((s, i) => s + i.total, 0));\n\nconst taxMode = txt(header['Tax Mode']);\nconst taxPct = num(header['Tax %']) || 0;\nif (!['Added', 'Included', 'None'].includes(taxMode)) {\n  throw new Error('Tax Mode must be Added, Included or None for ' + quoteNo);\n}\nif (taxMode !== 'None' && !(taxPct > 0)) {\n  throw new Error('Tax % is required when Tax Mode is ' + taxMode + ' for ' + quoteNo);\n}\n\nlet tax = 0;\nlet grandTotal = subtotal;\nif (taxMode === 'Added') {\n  tax = r2(subtotal * taxPct / 100);\n  grandTotal = r2(subtotal + tax);\n} else if (taxMode === 'Included') {\n  tax = r2(subtotal * taxPct / (100 + taxPct));\n}\n\nconst safe = (s) => txt(s).replace(/[\\\\/:*?\"<>|]/g, '').replace(/\\s+/g, ' ');\nconst fileName = quoteNo + ' - ' + safe(header['Company']);\n\nreturn [{ json: {\n  quoteNo: header['Quote No'],\n  company: txt(header['Company']),\n  attention: txt(header['Attention']),\n  receiverEmail: email,\n  date: txt(header['Date']),\n  dateLong,\n  customerRef: txt(header['Customer Ref']),\n  revisionOf: txt(header['Revision Of']),\n  validityDays: header['Validity Days'],\n  deliveryDetails: txt(header['Delivery Details']),\n  deliveryTime: txt(header['Delivery Time']),\n  paymentTerms: txt(header['Payment Terms']),\n  useStandardTerms: txt(header['Standard Terms']) !== 'No',\n  extraTerms: txt(header['Extra Terms']).split(/\\r?\\n/).map(s => s.trim()).filter(Boolean),\n  items, subtotal, taxMode, taxPct, tax, grandTotal, fileName\n}}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         1040,
-        -80
+        0
       ],
       "id": "6f05162e-bd6a-408d-9f2f-92ba13778d95",
       "name": "Calculate Totals"
@@ -60,7 +60,7 @@
       "typeVersion": 1.1,
       "position": [
         1664,
-        -80
+        0
       ],
       "id": "0e63322f-a415-4765-8a7e-728e6fe40b7f",
       "name": "Make HTML File"
@@ -128,8 +128,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.4,
       "position": [
-        1856,
-        -80
+        1872,
+        0
       ],
       "id": "f3be08f5-4356-4cc1-8a64-51009a0af582",
       "name": "Generate PDF"
@@ -137,7 +137,7 @@
     {
       "parameters": {
         "inputDataFieldName": "pdf",
-        "name": "={{ $('Calculate Totals').first().json.quoteNo }}.pdf",
+        "name": "={{ $('Calculate Totals').first().json.fileName }}.pdf",
         "driveId": {
           "__rl": true,
           "mode": "list",
@@ -153,15 +153,15 @@
       "type": "n8n-nodes-base.googleDrive",
       "typeVersion": 3,
       "position": [
-        2048,
-        -80
+        2080,
+        0
       ],
       "id": "6060af3d-f9aa-49d3-82ad-b5e44d1e0b27",
       "name": "Save PDF to Drive",
       "credentials": {
         "googleDriveOAuth2Api": {
           "id": "REPLACE_WITH_YOUR_CREDENTIAL",
-          "name": "Google Drive OAuth2 API"
+          "name": "Drive - Automation"
         }
       }
     },
@@ -170,7 +170,7 @@
         "operation": "sendAndWait",
         "sendTo": "you@example.com",
         "subject": "=Approve quotation {{ $('Calculate Totals').first().json.quoteNo }} for {{ $('Calculate Totals').first().json.company }}",
-        "message": "=Please review the quotation and approve to send it to the customer. {{ $json.webViewLink }}",
+        "message": "=Please review the quotation and approve to send it to the customer. https://drive.google.com/file/d/{{ $('Save PDF to Drive').first().json.id }}/view",
         "approvalOptions": {
           "values": {
             "approveLabel": "Send to Customer"
@@ -181,15 +181,15 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.2,
       "position": [
-        2256,
-        -80
+        2704,
+        0
       ],
       "id": "7272baf1-383a-40a4-ba27-29edd14c165e",
       "name": "Ask Approval",
       "credentials": {
         "gmailOAuth2": {
           "id": "REPLACE_WITH_YOUR_CREDENTIAL",
-          "name": "Gmail account"
+          "name": "Gmail - Approvals"
         }
       }
     },
@@ -211,8 +211,8 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.2,
       "position": [
-        2688,
-        -80
+        3120,
+        0
       ],
       "id": "677725d4-99c4-4577-9c82-6b9c7718cf22",
       "name": "Email Customer",
@@ -230,8 +230,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2464,
-        -80
+        2912,
+        0
       ],
       "id": "575100f0-09f4-478a-af7d-78db3aeb5887",
       "name": "Restore PDF"
@@ -253,7 +253,12 @@
           "mappingMode": "defineBelow",
           "value": {
             "Status": "Sent",
-            "Quote No": "={{ $('Calculate Totals').first().json.quoteNo }}"
+            "Quote No": "={{ $('Calculate Totals').first().json.quoteNo }}",
+            "Sent At": "={{ $now.setZone('Asia/Karachi').toFormat('dd-MM-yyyy') }}",
+            "Thread ID": "={{ $('Email Customer').first().json.threadId }}",
+            "Pipeline Status": "Open",
+            "Follow-up Count": "0",
+            "Quote Total": "={{ $('Calculate Totals').first().json.grandTotal }}"
           },
           "matchingColumns": [
             "Quote No"
@@ -429,6 +434,51 @@
               "canBeUsedToMatch": true,
               "readOnly": true,
               "removed": true
+            },
+            {
+              "id": "Sent At",
+              "displayName": "Sent At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Thread ID",
+              "displayName": "Thread ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Pipeline Status",
+              "displayName": "Pipeline Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Follow-up Count",
+              "displayName": "Follow-up Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Quote Total",
+              "displayName": "Quote Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
             }
           ],
           "attemptToConvertTypes": false,
@@ -439,8 +489,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        2896,
-        -80
+        3328,
+        0
       ],
       "id": "6261087f-3c7a-43d8-a1d2-c5efa9e5a7aa",
       "name": "Mark As Sent",
@@ -655,7 +705,7 @@
       "typeVersion": 4.7,
       "position": [
         1248,
-        -80
+        0
       ],
       "id": "5553b810-0010-4ff5-9a0d-fbb99bb2ff7b",
       "name": "Mark Pending",
@@ -671,7 +721,7 @@
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
-        48,
+        0,
         0
       ],
       "id": "44c69009-ae3e-4967-8034-72c3ab548a0c",
@@ -682,7 +732,7 @@
       "type": "n8n-nodes-base.limit",
       "typeVersion": 1,
       "position": [
-        464,
+        416,
         0
       ],
       "id": "4444d158-95ae-40aa-b480-bf0ff05660c9",
@@ -713,7 +763,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        256,
+        208,
         0
       ],
       "id": "3b530fa4-879e-43eb-8a7d-9b359eed8e2a",
@@ -735,7 +785,7 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": 498424863,
+          "value": "ITEMS_TAB_ID",
           "mode": "list"
         },
         "filtersUI": {
@@ -752,7 +802,7 @@
       "typeVersion": 4.7,
       "position": [
         832,
-        -80
+        0
       ],
       "id": "e861463b-f7d1-486d-b1a7-cf7c67113ac6",
       "name": "Get Quote Items",
@@ -771,14 +821,306 @@
       "typeVersion": 2,
       "position": [
         1456,
-        -80
+        0
       ],
       "id": "b580e1b6-21d4-487f-aa92-5070b5e3ceff",
       "name": "Build Quote HTML"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Quote No": "={{ $('Calculate Totals').first().json.quoteNo }}",
+            "Status": "Generated",
+            "PDF Link": "=https://drive.google.com/file/d/{{ $('Save PDF to Drive').first().json.id }}/view"
+          },
+          "matchingColumns": [
+            "Quote No"
+          ],
+          "schema": [
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Attention",
+              "displayName": "Attention",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Receiver Email",
+              "displayName": "Receiver Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Quote No",
+              "displayName": "Quote No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Customer Ref",
+              "displayName": "Customer Ref",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Revision Of",
+              "displayName": "Revision Of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Validity Days",
+              "displayName": "Validity Days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Delivery Details",
+              "displayName": "Delivery Details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Delivery Time",
+              "displayName": "Delivery Time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Payment Terms",
+              "displayName": "Payment Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Tax Mode",
+              "displayName": "Tax Mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Tax %",
+              "displayName": "Tax %",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Standard Terms",
+              "displayName": "Standard Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Extra Terms",
+              "displayName": "Extra Terms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            },
+            {
+              "id": "PDF Link",
+              "displayName": "PDF Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2288,
+        0
+      ],
+      "id": "fd19a0b9-1dbc-44a0-ac74-b9c178219a23",
+      "name": "Mark Generated",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "972402ea-25dd-4a53-b074-49e6a41811fe",
+              "leftValue": "={{ $('Calculate Totals').first().json.receiverEmail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2496,
+        0
+      ],
+      "id": "44eb2e23-3ac3-4ec1-9ad8-27b93e99f475",
+      "name": "Has Email"
     }
   ],
   "pinData": {},
   "connections": {
+    "Run Manually": {
+      "main": [
+        [
+          {
+            "node": "Get Ready Quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Ready Quotes": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "Is Status Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Is Status Ready": {
       "main": [
         [
@@ -790,11 +1132,44 @@
         ]
       ]
     },
+    "Get Quote Items": {
+      "main": [
+        [
+          {
+            "node": "Calculate Totals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Calculate Totals": {
       "main": [
         [
           {
             "node": "Mark Pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Pending": {
+      "main": [
+        [
+          {
+            "node": "Build Quote HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Quote HTML": {
+      "main": [
+        [
+          {
+            "node": "Make HTML File",
             "type": "main",
             "index": 0
           }
@@ -824,6 +1199,28 @@
       ]
     },
     "Save PDF to Drive": {
+      "main": [
+        [
+          {
+            "node": "Mark Generated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Generated": {
+      "main": [
+        [
+          {
+            "node": "Has Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Email": {
       "main": [
         [
           {
@@ -861,77 +1258,6 @@
         [
           {
             "node": "Mark As Sent",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Mark As Sent": {
-      "main": [
-        []
-      ]
-    },
-    "Mark Pending": {
-      "main": [
-        [
-          {
-            "node": "Build Quote HTML",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Run Manually": {
-      "main": [
-        [
-          {
-            "node": "Get Ready Quotes",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Limit": {
-      "main": [
-        [
-          {
-            "node": "Is Status Ready",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Get Ready Quotes": {
-      "main": [
-        [
-          {
-            "node": "Limit",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Get Quote Items": {
-      "main": [
-        [
-          {
-            "node": "Calculate Totals",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Build Quote HTML": {
-      "main": [
-        [
-          {
-            "node": "Make HTML File",
             "type": "main",
             "index": 0
           }

@@ -1,0 +1,295 @@
+{
+  "name": "Seiko Follow-up Approval",
+  "nodes": [
+    {
+      "id": "032d1b3b-0e02-40d9-b91a-f068e9748a95",
+      "name": "Follow-up Due",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "67c0bba0-3ea4-484f-be7d-f537bd5736d6",
+      "name": "Ask Approval",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "sendAndWait",
+        "sendTo": "you@example.com",
+        "subject": "=Approve follow-up {{ $json.count }} for {{ $json.quoteNo }} - {{ $json.company }}",
+        "message": "=This follow-up will be sent to {{ $json.to }}:\n\n{{ $json.html.replace(/<br>|<\\/tr>/g, '\\n').replace(/<\\/t[hd]><t[hd][^>]*>/g, ' | ').replace(/<\\/p>|<\\/table>/g, '\\n\\n').replace(/<[^>]+>/g, '') }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Send to Customer",
+            "disapproveLabel": "Don't send"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 6,
+              "resumeUnit": "days"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail - Approvals"
+        }
+      }
+    },
+    {
+      "id": "7ade5544-1738-476d-9d0c-943b6332dedb",
+      "name": "Approved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c0117b61-5845-43a9-a955-47f4791d51b2",
+              "leftValue": "={{ $json.data?.approved === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f726ab9b-6b94-465e-8d29-b82e4fca1e42",
+      "name": "Get Quotes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "0"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "d4358fcc-e6e1-454b-a9c6-76a168ed585b",
+      "name": "Get Email Thread",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "resource": "thread",
+        "operation": "get",
+        "threadId": "={{ $('Follow-up Due').first().json.threadId }}",
+        "simple": false,
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "2dbf8e9c-8ea4-409f-9fae-1d584a29ce22",
+      "name": "Still Needed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// You may approve days later, so check again just before sending\nconst f = $('Follow-up Due').first().json;\nconst q = $('Get Quotes').all().map(i => i.json).find(r => r['Quote No'] === f.quoteNo);\nconst fromOf = m => m.From || (m.from && (m.from.text || m.from)) || ((m.payload && m.payload.headers) || []).filter(h => /^from$/i.test(h.name)).map(h => h.value)[0] || '';\nconst msgs = $input.first().json.messages;\nif (!Array.isArray(msgs) || !msgs.length) throw new Error('Could not read the email thread for ' + f.quoteNo + ', so nothing was sent.');\nconst replied = msgs.map(fromOf).map(String).some(x => x && !/seikosteel|mailer-daemon|postmaster/i.test(x));\nconst open = q && q['Pipeline Status'] === 'Open' && !q['Last Reply At'] && !/^(yes|true|x)$/i.test(String(q['Skip Follow-up'] || ''));\nreturn open && !replied ? [{ json: f }] : [];"
+      }
+    },
+    {
+      "id": "842bcae7-f983-4853-bd4b-7c27c0ffa9ce",
+      "name": "Prepare Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "sendTo": "={{ $json.to }}",
+          "threadId": "={{ $json.threadId }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "c1408785-67ce-48da-ad08-7d8cc50fe537",
+      "name": "Send To Customer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $json.id }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Follow-up Due": {
+      "main": [
+        [
+          {
+            "node": "Ask Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Approval": {
+      "main": [
+        [
+          {
+            "node": "Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved": {
+      "main": [
+        [
+          {
+            "node": "Get Quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Quotes": {
+      "main": [
+        [
+          {
+            "node": "Get Email Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Email Thread": {
+      "main": [
+        [
+          {
+            "node": "Still Needed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still Needed": {
+      "main": [
+        [
+          {
+            "node": "Prepare Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Reply": {
+      "main": [
+        [
+          {
+            "node": "Send To Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "active": false
+}

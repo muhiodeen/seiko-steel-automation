@@ -44,7 +44,7 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": 284348794,
+          "value": "ITEMS_TAB_ID",
           "mode": "list"
         },
         "filtersUI": {
@@ -61,7 +61,7 @@
       "typeVersion": 4.7,
       "position": [
         832,
-        -80
+        0
       ],
       "id": "18290b39-94ad-418f-beb7-4114ce419adc",
       "name": "Get Invoice Items",
@@ -74,26 +74,26 @@
     },
     {
       "parameters": {
-        "jsCode": "const rows = $input.all().map(i => i.json);\nif (rows.length === 0) throw new Error('Invoice has no items');\n\nconst invoiceNo = String(rows[0]['Invoice No']);\nif (rows.some(r => String(r['Invoice No']) !== invoiceNo)) {\n  throw new Error('Items from more than one invoice found. Process one invoice at a time.');\n}\n\nconst headers = $('Is Status Ready').all().map(i => i.json);\nconst header = headers.find(h => String(h['Invoice No']) === invoiceNo);\nif (!header) throw new Error('No invoice row found for ' + invoiceNo);\n\nconst email = String(header['Receiver Email'] || '').trim();\nif (!/^\\S+@\\S+\\.\\S+$/.test(email)) throw new Error('Invalid or missing Receiver Email for ' + invoiceNo);\nfor (const f of ['Company', 'Date', 'PO No', 'DC No']) {\n  if (!String(header[f] || '').trim()) throw new Error(f + ' is empty for invoice ' + invoiceNo);\n}\n\nconst items = rows.map(r => {\n  const qty = Number(r['Qty']);\n  const price = Number(r['Unit Price']);\n  return { description: r['Item'], qty, price, total: qty * price };\n});\n\nif (items.some(i => isNaN(i.total))) throw new Error('Qty and Unit Price must be numbers');\n\nconst grandTotal = items.reduce((sum, i) => sum + i.total, 0);\n\nreturn [{ json: {\n  invoiceNo: header['Invoice No'],\n  company: header['Company'],\n  date: header['Date'],\n  poNo: header['PO No'],\n  dcNo: header['DC No'],\n  receiverEmail: header['Receiver Email'],\n  receiverContact: header['Receiver Contact'] || '',\n  receiverName: header['Receiver Name'] || '',\n  items,\n  grandTotal\n}}];"
+        "jsCode": "const rows = $input.all().map(i => i.json).filter(r => r['Invoice No']);\nif (rows.length === 0) throw new Error('Invoice has no items');\n\nconst invoiceNo = String(rows[0]['Invoice No']);\nif (rows.some(r => String(r['Invoice No']) !== invoiceNo)) {\n  throw new Error('Items from more than one invoice found. Process one invoice at a time.');\n}\n\nconst headers = $('Is Status Ready').all().map(i => i.json);\nconst header = headers.find(h => String(h['Invoice No']) === invoiceNo);\nif (!header) throw new Error('No invoice row found for ' + invoiceNo);\n\nconst txt = (v) => String(v ?? '').trim();\nconst num = (v) => Number(String(v ?? '').replace(/,/g, ''));\n\n// Required: Company, Date, PO No, DC No. Receiver name, email and contact are optional.\nfor (const f of ['Company', 'Date', 'PO No', 'DC No']) {\n  if (!txt(header[f])) throw new Error(f + ' is empty for invoice ' + invoiceNo);\n}\n\nconst items = rows.map(r => {\n  const qty = num(r['Qty']);\n  const price = num(r['Unit Price']);\n  return { description: txt(r['Item']), qty, price, total: qty * price };\n});\n\nif (items.some(i => !i.description)) throw new Error('An item has no name in ' + invoiceNo);\nif (items.some(i => isNaN(i.qty) || i.qty <= 0 || isNaN(i.price) || i.price <= 0)) {\n  throw new Error('Check Qty and Unit Price for ' + invoiceNo);\n}\nconst grandTotal = items.reduce((sum, i) => sum + i.total, 0);\n\nconst safe = (s) => txt(s).replace(/[\\\\/:*?\"<>|]/g, '').replace(/\\s+/g, ' ');\nconst fileName = invoiceNo + ' - ' + safe(header['Company']);\n\nconst _em = txt(header['Receiver Email']);\nif (_em && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(_em)) throw new Error('Receiver Email is not a valid email address: ' + _em);\nreturn [{ json: {\n  invoiceNo: header['Invoice No'],\n  company: txt(header['Company']),\n  date: txt(header['Date']),\n  poNo: txt(header['PO No']),\n  dcNo: txt(header['DC No']),\n  receiverName: txt(header['Receiver Name']),\n  receiverEmail: txt(header['Receiver Email']),\n  receiverContact: txt(header['Receiver Contact']),\n  items, grandTotal, fileName\n}}];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         1040,
-        -80
+        0
       ],
       "id": "36db8e04-9358-4bc7-8b6f-e82647073154",
       "name": "Calculate Totals"
     },
     {
       "parameters": {
-        "jsCode": "const LOGO_IMAGE = 'PASTE_LOGO_BASE64_HERE';\n\n// ====== EDIT THESE ======\nconst COMPANY = {\n  name: 'Seiko Steel Furniture House',\n  address: 'Plot 119, College Road, Samnabad, Faisalabad, Pakistan',\n  phones: '+92-XXX-XXXXXXX',\n  email: 'sales@seikosteel.com',\n};\nconst CURRENCY = 'Rs.';\nconst SIGNER_NAME = 'Authorized Signatory';\nconst SIGNER_TITLE = 'Company Officer';\nconst SIGNATURE_IMAGE = ''; // signature added later\nconst DISCLAIMER = 'This is a computer-generated invoice. For any discrepancy, please contact sales@seikosteel.com.';\n// ========================\n\n   const d = $('Calculate Totals').first().json;\n\nconst esc = (s) => String(s ?? '')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst money = (n) => Number(n).toLocaleString('en-US', {\n  minimumFractionDigits: 0, maximumFractionDigits: 2 });\nconst line = (v, cls = '') => v ? `<div class=\"${cls}\">${esc(v)}</div>` : '';\n\nconst rows = d.items.map((it, i) => `\n      <tr>\n        <td class=\"c\">${i + 1}</td>\n        <td>${esc(it.description)}</td>\n        <td class=\"r\">${esc(it.qty)}</td>\n        <td class=\"r\">${money(it.price)}</td>\n        <td class=\"r\">${money(it.total)}</td>\n      </tr>`).join('');\n\nconst logo = LOGO_IMAGE.includes('PASTE_LOGO')\n  ? ''\n  : `<img src=\"${LOGO_IMAGE}\" style=\"height:70px; margin-right:14px;\" />`;\nconst signature = SIGNATURE_IMAGE\n  ? `<img src=\"${SIGNATURE_IMAGE}\" style=\"height:60px;\" />`\n  : '<div style=\"height:60px;\"></div>';\n\nconst html = `<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n<style>\n  @page { size: A4; margin: 15mm; }\n  body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #333; }\n  .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #222; padding-bottom: 10px; }\n  .brand { display: flex; align-items: center; }\n  .brand h1 { margin: 0 0 4px 0; font-size: 18px; color: #111; }\n  .title { font-size: 24px; letter-spacing: 3px; color: #111; }\n  .meta { display: flex; justify-content: space-between; align-items: flex-start; margin: 18px 0; }\n  .meta table td { padding: 2px 12px 2px 0; }\n  .label { color: #777; }\n  .hl { font-size: 13px; color: #111; }\n  table.items { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; }\n  table.items th { background: #333; color: #fff; padding: 8px; text-align: left; font-weight: normal; }\n  table.items td { border-bottom: 1px solid #ddd; padding: 8px; }\n  table.items th.r, table.items td.r { text-align: right; }\n  table.items th.c, table.items td.c { text-align: center; }\n  table.items tfoot td { background: #f2f2f2; border-top: 1px solid #333; border-bottom: 1px solid #333; padding: 9px 8px; font-size: 13px; color: #111; }\n  .sign { margin-top: 40px; text-align: right; }\n  .sign .authby { font-size: 10px; color: #777; text-transform: uppercase; letter-spacing: 1px; }\n  .sign .signame { margin-top: 4px; font-size: 13px; color: #111; }\n  .sign .role { font-size: 11px; color: #777; }\n  .note { margin-top: 40px; text-align: center; font-size: 10px; color: #888; }\n</style></head><body>\n\n  <div class=\"top\">\n    <div class=\"brand\">\n      ${logo}\n      <div>\n        <h1>${esc(COMPANY.name)}</h1>\n        <div>${esc(COMPANY.address)}</div>\n        <div>${esc(COMPANY.phones)}</div>\n        <div>${esc(COMPANY.email)}</div>\n      </div>\n    </div>\n    <div class=\"title\">INVOICE</div>\n  </div>\n\n  <div class=\"meta\">\n    <div>\n      <div class=\"label\">Bill To</div>\n      ${line(d.receiverName, 'hl')}\n      ${line(d.company)}\n      ${line(d.receiverEmail)}\n      ${line(d.receiverContact)}\n    </div>\n    <table>\n      <tr><td class=\"label\">Invoice No</td><td class=\"hl\">${esc(d.invoiceNo)}</td></tr>\n      <tr><td class=\"label\">Date</td><td>${esc(d.date)}</td></tr>\n      <tr><td class=\"label\">PO No</td><td>${esc(d.poNo)}</td></tr>\n      <tr><td class=\"label\">Delivery Challan No</td><td>${esc(d.dcNo)}</td></tr>\n    </table>\n  </div>\n\n  <table class=\"items\">\n    <thead>\n      <tr>\n        <th class=\"c\" style=\"width:70px\">Item No.</th>\n        <th>Description</th>\n        <th class=\"r\" style=\"width:60px\">Qty</th>\n        <th class=\"r\" style=\"width:110px\">Unit Price</th>\n        <th class=\"r\" style=\"width:120px\">Total</th>\n      </tr>\n    </thead>\n    <tbody>${rows}\n    </tbody>\n    <tfoot>\n      <tr>\n        <td colspan=\"4\" class=\"r\">Grand Total</td>\n        <td class=\"r\">${CURRENCY} ${money(d.grandTotal)}</td>\n      </tr>\n    </tfoot>\n  </table>\n\n  <div class=\"sign\">\n    <div class=\"authby\">Authorized by</div>\n    <div class=\"signame\">${esc(SIGNER_NAME)}</div>\n    <div class=\"role\">${esc(SIGNER_TITLE)}</div>\n  </div>\n\n  <div class=\"note\">${esc(DISCLAIMER)}</div>\n\n</body></html>`;\n\nreturn [{ json: { ...d, html } }];"
+        "jsCode": "const LOGO_IMAGE = 'PASTE_LOGO_BASE64_HERE';\n\n// ====== EDIT THESE ======\nconst COMPANY = {\n  name: 'Seiko Steel Furniture House',\n  address: 'Plot 119, College Road, Samnabad, Faisalabad, Pakistan',\n  phones: '+92-XXX-XXXXXXX',\n  email: 'sales@seikosteel.com',\n};\nconst CURRENCY = 'Rs.';\nconst SIGNER_NAME = 'Authorized Signatory';\nconst SIGNER_TITLE = 'Company Officer';\nconst SIGNATURE_IMAGE = ''; // signature added later\nconst DISCLAIMER = 'This is a computer-generated invoice. For any discrepancy, please contact sales@seikosteel.com.';\n// ========================\n\n   const d = $('Calculate Totals').first().json;\n\nconst esc = (s) => String(s ?? '')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst money = (n) => Number(n).toLocaleString('en-US', {\n  minimumFractionDigits: 0, maximumFractionDigits: 2 });\nconst line = (v, cls = '') => v ? `<div class=\"${cls}\">${esc(v)}</div>` : '';\n\nconst rows = d.items.map((it, i) => `\n      <tr>\n        <td class=\"c\">${i + 1}</td>\n        <td>${esc(it.description)}</td>\n        <td class=\"r\">${esc(it.qty)}</td>\n        <td class=\"r\">${money(it.price)}</td>\n        <td class=\"r\">${money(it.total)}</td>\n      </tr>`).join('');\n\nconst logo = LOGO_IMAGE.includes('PASTE_LOGO')\n  ? ''\n  : `<img src=\"${LOGO_IMAGE}\" style=\"height:70px; margin-right:14px;\" />`;\nconst signature = SIGNATURE_IMAGE\n  ? `<img src=\"${SIGNATURE_IMAGE}\" style=\"height:60px;\" />`\n  : '<div style=\"height:60px;\"></div>';\n\nconst html = `<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\n<style>\n  @page { size: A4; margin: 15mm; }\n  body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #333; }\n  .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #222; padding-bottom: 10px; }\n  .brand { display: flex; align-items: center; }\n  .brand h1 { margin: 0 0 4px 0; font-size: 18px; color: #111; }\n  .title { font-size: 24px; letter-spacing: 3px; color: #111; }\n  .meta { display: flex; justify-content: space-between; align-items: flex-start; margin: 18px 0; }\n  .meta table td { padding: 2px 12px 2px 0; }\n  .label { color: #777; }\n  .hl { font-size: 13px; color: #111; }\n  table.items { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; }\n  table.items th { background: #333; color: #fff; padding: 8px; text-align: left; font-weight: normal; }\n  table.items td { border-bottom: 1px solid #ddd; padding: 8px; }\n  table.items th.r, table.items td.r { text-align: right; }\n  table.items th.c, table.items td.c { text-align: center; }\n  table.items tfoot td { background: #f2f2f2; border-top: 1px solid #333; border-bottom: 1px solid #333; padding: 9px 8px; font-size: 13px; color: #111; }\n  .sign { margin-top: 40px; text-align: right; }\n  .sign .authby { font-size: 10px; color: #777; text-transform: uppercase; letter-spacing: 1px; }\n  .sign .signame { margin-top: 4px; font-size: 13px; color: #111; }\n  .sign .role { font-size: 11px; color: #777; }\n  .note { margin-top: 40px; text-align: center; font-size: 10px; color: #888; }\n</style></head><body>\n\n  <div class=\"top\">\n    <div class=\"brand\">\n      ${logo}\n      <div>\n        <h1>${esc(COMPANY.name)}</h1>\n        <div>${esc(COMPANY.address)}</div>\n        <div>${esc(COMPANY.phones)}</div>\n        <div>${esc(COMPANY.email)}</div>\n      </div>\n    </div>\n    <div class=\"title\">INVOICE</div>\n  </div>\n\n  <div class=\"meta\">\n    <div>\n      <div class=\"label\">Bill To</div>\n      ${line(d.receiverName, 'hl')}\n      ${line(d.company, d.receiverName ? '' : 'hl')}\n      ${line(d.receiverEmail)}\n      ${line(d.receiverContact)}\n    </div>\n    <table>\n      <tr><td class=\"label\">Invoice No</td><td class=\"hl\">${esc(d.invoiceNo)}</td></tr>\n      <tr><td class=\"label\">Date</td><td>${esc(d.date)}</td></tr>\n      <tr><td class=\"label\">PO No</td><td>${esc(d.poNo)}</td></tr>\n      <tr><td class=\"label\">Delivery Challan No</td><td>${esc(d.dcNo)}</td></tr>\n    </table>\n  </div>\n\n  <table class=\"items\">\n    <thead>\n      <tr>\n        <th class=\"c\" style=\"width:70px\">Item No.</th>\n        <th>Description</th>\n        <th class=\"r\" style=\"width:60px\">Qty</th>\n        <th class=\"r\" style=\"width:110px\">Unit Price</th>\n        <th class=\"r\" style=\"width:120px\">Total</th>\n      </tr>\n    </thead>\n    <tbody>${rows}\n    </tbody>\n    <tfoot>\n      <tr>\n        <td colspan=\"4\" class=\"r\">Grand Total</td>\n        <td class=\"r\">${CURRENCY} ${money(d.grandTotal)}</td>\n      </tr>\n    </tfoot>\n  </table>\n\n  <div class=\"sign\">\n    <div class=\"authby\">Authorized by</div>\n    <div class=\"signame\">${esc(SIGNER_NAME)}</div>\n    <div class=\"role\">${esc(SIGNER_TITLE)}</div>\n  </div>\n\n  <div class=\"note\">${esc(DISCLAIMER)}</div>\n\n</body></html>`;\n\nreturn [{ json: { ...d, html } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         1456,
-        -80
+        0
       ],
       "id": "4a278ad3-caf8-46a3-8994-c1f12479f64d",
       "name": "Build Invoice HTML"
@@ -110,7 +110,7 @@
       "typeVersion": 1.1,
       "position": [
         1664,
-        -80
+        0
       ],
       "id": "93d52743-7024-4fc1-ab78-264b83186ac7",
       "name": "Make HTML File"
@@ -150,8 +150,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.4,
       "position": [
-        1856,
-        -80
+        1872,
+        0
       ],
       "id": "6a7a5080-e5c0-461a-b98f-69586c4bbd79",
       "name": "Generate PDF"
@@ -159,7 +159,7 @@
     {
       "parameters": {
         "inputDataFieldName": "pdf",
-        "name": "={{ $('Build Invoice HTML').first().json.invoiceNo }}.pdf",
+        "name": "={{ $('Calculate Totals').first().json.fileName }}.pdf",
         "driveId": {
           "__rl": true,
           "mode": "list",
@@ -175,15 +175,15 @@
       "type": "n8n-nodes-base.googleDrive",
       "typeVersion": 3,
       "position": [
-        2048,
-        -80
+        2080,
+        0
       ],
       "id": "a36f538a-4db8-4ea4-b59b-3663fce42615",
       "name": "Save PDF to Drive",
       "credentials": {
         "googleDriveOAuth2Api": {
           "id": "REPLACE_WITH_YOUR_CREDENTIAL",
-          "name": "Google Drive OAuth2 API"
+          "name": "Drive - Automation"
         }
       }
     },
@@ -192,7 +192,7 @@
         "operation": "sendAndWait",
         "sendTo": "you@example.com",
         "subject": "=Approve invoice {{ $('Calculate Totals').first().json.invoiceNo }} for {{ $('Calculate Totals').first().json.company }}",
-        "message": "=Please review the invoice and approve to send it to the customer. {{ $json.webViewLink }}",
+        "message": "=Please review the invoice and approve to send it to the customer. https://drive.google.com/file/d/{{ $('Save PDF to Drive').first().json.id }}/view",
         "approvalOptions": {
           "values": {
             "approveLabel": "Send to Customer"
@@ -203,15 +203,15 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.2,
       "position": [
-        2256,
-        -80
+        2704,
+        0
       ],
       "id": "a42d3e98-ece6-4e0b-8763-91dfaf2774a8",
       "name": "Ask Approval",
       "credentials": {
         "gmailOAuth2": {
           "id": "REPLACE_WITH_YOUR_CREDENTIAL",
-          "name": "Gmail account"
+          "name": "Gmail - Approvals"
         }
       }
     },
@@ -233,8 +233,8 @@
       "type": "n8n-nodes-base.gmail",
       "typeVersion": 2.2,
       "position": [
-        2688,
-        -80
+        3120,
+        0
       ],
       "id": "bbbfb903-1457-4aeb-803e-a95f955da343",
       "name": "Email Customer",
@@ -252,8 +252,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2464,
-        -80
+        2912,
+        0
       ],
       "id": "6278e053-94f1-4e39-b0b8-893d74b4230e",
       "name": "Restore PDF"
@@ -383,8 +383,8 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        2896,
-        -80
+        3328,
+        0
       ],
       "id": "1418a51a-f010-4e89-83de-276ffcb26f4c",
       "name": "Mark As Sent",
@@ -521,7 +521,7 @@
       "typeVersion": 4.7,
       "position": [
         1248,
-        -80
+        0
       ],
       "id": "b590e71d-1762-405a-9c65-e81656c738c0",
       "name": "Mark Pending",
@@ -537,7 +537,7 @@
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
-        48,
+        0,
         0
       ],
       "id": "db18513a-6e5b-4c1d-8f99-25675280cfd2",
@@ -568,7 +568,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        256,
+        208,
         0
       ],
       "id": "49180c6f-9d2c-4471-a7c4-69934514255d",
@@ -586,15 +586,229 @@
       "type": "n8n-nodes-base.limit",
       "typeVersion": 1,
       "position": [
-        464,
+        416,
         0
       ],
       "id": "ae9bb1a4-79c2-4174-a3d7-8aa1ff365a96",
       "name": "Limit"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Invoice No": "={{ $('Calculate Totals').first().json.invoiceNo }}",
+            "Status": "Generated",
+            "PDF Link": "=https://drive.google.com/file/d/{{ $('Save PDF to Drive').first().json.id }}/view"
+          },
+          "matchingColumns": [
+            "Invoice No"
+          ],
+          "schema": [
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Receiver Email",
+              "displayName": "Receiver Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Receiver Contact",
+              "displayName": "Receiver Contact",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "PO No",
+              "displayName": "PO No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Invoice No",
+              "displayName": "Invoice No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "DC No",
+              "displayName": "DC No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Receiver Name",
+              "displayName": "Receiver Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            },
+            {
+              "id": "PDF Link",
+              "displayName": "PDF Link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2288,
+        0
+      ],
+      "id": "c4b06a7e-fc12-47d3-ba17-d01372f17fc5",
+      "name": "Mark Generated",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "2b3cddd1-1e9e-4024-b0d7-ca6435707cd1",
+              "leftValue": "={{ $('Calculate Totals').first().json.receiverEmail }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2496,
+        0
+      ],
+      "id": "c1905012-7428-46ee-b24c-8ee2855313d9",
+      "name": "Has Email"
     }
   ],
   "pinData": {},
   "connections": {
+    "Run Manually": {
+      "main": [
+        [
+          {
+            "node": "Get Ready Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Ready Invoices": {
+      "main": [
+        [
+          {
+            "node": "Limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Limit": {
+      "main": [
+        [
+          {
+            "node": "Is Status Ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Is Status Ready": {
       "main": [
         [
@@ -622,6 +836,17 @@
         [
           {
             "node": "Mark Pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Pending": {
+      "main": [
+        [
+          {
+            "node": "Build Invoice HTML",
             "type": "main",
             "index": 0
           }
@@ -665,6 +890,28 @@
       "main": [
         [
           {
+            "node": "Mark Generated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Generated": {
+      "main": [
+        [
+          {
+            "node": "Has Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Email": {
+      "main": [
+        [
+          {
             "node": "Ask Approval",
             "type": "main",
             "index": 0
@@ -699,55 +946,6 @@
         [
           {
             "node": "Mark As Sent",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Mark As Sent": {
-      "main": [
-        []
-      ]
-    },
-    "Mark Pending": {
-      "main": [
-        [
-          {
-            "node": "Build Invoice HTML",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Run Manually": {
-      "main": [
-        [
-          {
-            "node": "Get Ready Invoices",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Get Ready Invoices": {
-      "main": [
-        [
-          {
-            "node": "Limit",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Limit": {
-      "main": [
-        [
-          {
-            "node": "Is Status Ready",
             "type": "main",
             "index": 0
           }

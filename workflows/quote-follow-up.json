@@ -1,0 +1,544 @@
+{
+  "name": "Seiko Quote Follow-up",
+  "nodes": [
+    {
+      "id": "d86c1ba6-66e7-456f-b5a9-375b291d3ef5",
+      "name": "Every Morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "7 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "803c050e-0dbc-4ec3-b477-08a570651516",
+      "name": "Run Manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "1433b698-7acd-4db1-9904-3a6e49cc0daf",
+      "name": "Get Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "CONFIG_TAB_ID"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "9dea95ee-4e8b-41ab-b2d8-0ad4de74cdff",
+      "name": "Get Quotes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "0"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "4f9c2b7f-b641-4118-b70f-12a6eb207ff7",
+      "name": "Get Quote Items",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        560,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "QUOTE_ITEMS_TAB_ID"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "1bf744b4-c2be-4907-9ae9-ead95a13872f",
+      "name": "Find Open Quotes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Only quotes sent from now on (Sent At + Thread ID filled) and still Open\nreturn $('Get Quotes').all().filter(i => i.json['Sent At'] && i.json['Thread ID'] && i.json['Receiver Email'] && i.json['Pipeline Status'] === 'Open')\n  .map(i => ({ json: i.json }));"
+      }
+    },
+    {
+      "id": "a970d9e4-8aa0-462d-a7fa-e135960b3772",
+      "name": "Get Email Thread",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "resource": "thread",
+        "operation": "get",
+        "threadId": "={{ $json['Thread ID'] }}",
+        "simple": false,
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ecfd6bf3-b996-457f-b940-41c14f945d53",
+      "name": "Check Replies And Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const cfg = {};\nfor (const r of $('Get Config').all()) if (r.json.Setting) cfg[r.json.Setting] = r.json.Value;\nif (String(cfg.MODE).toLowerCase() !== 'approval') throw new Error('MODE must be approval in the Config tab.');\nfor (const k of ['FOLLOWUP1_DAYS','FOLLOWUP2_DAYS','COLD_DAYS','DAILY_CAP']) { cfg[k] = Number(cfg[k]); if (!cfg[k]) throw new Error('Config value missing: ' + k); }\nconst today = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' }).replace(/\\//g, '-');\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');\n// Decide Follow-ups: one action per quote, days counted from Sent At\nfunction decide(quotes, cfg, today) {\n  const d = s => { const m = /^(\\d{1,2})-(\\d{1,2})-(\\d{4})$/.exec(String(s || '').trim()); return m ? Date.UTC(+m[3], m[2] - 1, +m[1]) : null; };\n  const days = (a, b) => Math.round((b - a) / 864e5), now = d(today), out = [];\n  let used = 0;\n  for (const q of quotes) {\n    const sent = d(q['Sent At']);\n    if (sent === null || !q['Thread ID'] || !q['Receiver Email']) continue;            // only quotes sent from now on\n    if (q['Pipeline Status'] !== 'Open' || q['Last Reply At']) continue;                // replied, won, lost, cold\n    if (/^(yes|true|x)$/i.test(String(q['Skip Follow-up'] || ''))) continue;\n    const age = days(sent, now), n = Number(q['Follow-up Count'] || 0), f1 = d(q['Follow-up 1 At']);\n    let action = '';\n    if (age >= cfg.COLD_DAYS) action = 'cold';\n    else if (n === 0 && age >= cfg.FOLLOWUP1_DAYS) action = 'followup1';\n    else if (n === 1 && age >= cfg.FOLLOWUP2_DAYS && days(f1, now) >= cfg.FOLLOWUP2_DAYS - cfg.FOLLOWUP1_DAYS) action = 'followup2';\n    if (!action) continue;\n    if (action !== 'cold' && ++used > cfg.DAILY_CAP) continue;\n    out.push({ quoteNo: q['Quote No'], action });\n  }\n  return out;\n}\nconst quotes = $('Find Open Quotes').all().map(i => i.json), threads = $input.all(), out = [], check = [];\nconst fromOf = m => m.From || (m.from && (m.from.text || m.from)) || ((m.payload && m.payload.headers) || []).filter(h => /^from$/i.test(h.name)).map(h => h.value)[0] || '';\nquotes.forEach((q, n) => {\n  const msgs = threads[n] && threads[n].json.messages;\n  if (!Array.isArray(msgs) || !msgs.length) return;                 // could not read the thread: do nothing, never chase blindly\n  const reply = msgs.map(fromOf).map(String).find(f => f && !/seikosteel|mailer-daemon|postmaster/i.test(f));\n  if (reply) out.push({ json: { isFollowup: false, quoteNo: q['Quote No'], pipeline: 'Replied', lastReply: today } });\n  else check.push(q);\n});\nfor (const d of decide(check, cfg, today)) {\n  const q = check.find(x => x['Quote No'] === d.quoteNo);\n  if (d.action === 'cold') { out.push({ json: { isFollowup: false, quoteNo: d.quoteNo, pipeline: 'Cold', lastReply: '' } }); continue; }\n  const first = d.action === 'followup1', name = esc(q['Attention'] || 'Sir/Madam');\n  const list = $('Get Quote Items').all().map(i => i.json).filter(t => t['Quote No'] === d.quoteNo && t['Item Name']);\n  const cell = 'border:1px solid #ccc;padding:6px 10px;text-align:left';\n  const table = list.length ? '<table style=\"border-collapse:collapse;font-size:14px\"><tr>' + ['Item', 'Size', 'Quantity'].map(h => '<th style=\"' + cell + '\">' + h + '</th>').join('') + '</tr>'\n    + list.map(t => '<tr>' + [t['Item Name'], t['Size'] || '-', [String(Number(String(t['Qty']).replace(/,/g, '')) || t['Qty'] || '-'), t['Unit']].filter(Boolean).join(' ')].map(v => '<td style=\"' + cell + '\">' + esc(v) + '</td>').join('') + '</tr>').join('') + '</table>' : '';\n  const ref = '<b>' + d.quoteNo + '</b>' + (q['Date'] ? ' dated ' + esc(q['Date']) : '') + (table ? ' for the following:' : '.');\n  const body = first\n    ? '<p>I am writing to follow up on our quotation ' + ref + '</p>' + table + '<p>Please let us know if you need any change in size, material or quantity, and we will revise it for you.</p>'\n    : '<p>I wanted to check once more on our quotation ' + ref + '</p>' + table + '<p>If the requirement is still open, we would be glad to help. If it has been put on hold, a short reply would help us update our record.</p>';\n  out.push({ json: { isFollowup: true, quoteNo: d.quoteNo, company: q['Company'], to: q['Receiver Email'], threadId: q['Thread ID'], count: first ? 1 : 2,\n    f1: first ? today : q['Follow-up 1 At'], f2: first ? '' : today,\n    subject: 'Re: Quotation ' + d.quoteNo + ' from Seiko Steel Furniture House',\n    html: '<p>Dear ' + name + ',</p>' + body + '<p>Regards,<br><b>Seiko Steel Furniture House</b><br>+92-XXX-XXXXXXX<br>sales@seikosteel.com</p>' } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "9351f747-a390-4d01-a509-112e5a99ae6e",
+      "name": "Is Follow-up",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c93354fa-426e-4bea-ba71-760699c4c462",
+              "leftValue": "={{ $json.isFollowup }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7450eaa1-30ff-4648-8c0d-be80916179fb",
+      "name": "Record Follow-up",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1540,
+        -100
+      ],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Quote No": "={{ $('Is Follow-up').item.json.quoteNo }}",
+            "Follow-up Count": "={{ $('Is Follow-up').item.json.count }}",
+            "Follow-up 1 At": "={{ $('Is Follow-up').item.json.f1 }}",
+            "Follow-up 2 At": "={{ $('Is Follow-up').item.json.f2 }}"
+          },
+          "matchingColumns": [
+            "Quote No"
+          ],
+          "schema": [
+            {
+              "id": "Quote No",
+              "displayName": "Quote No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Follow-up Count",
+              "displayName": "Follow-up Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Follow-up 1 At",
+              "displayName": "Follow-up 1 At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Follow-up 2 At",
+              "displayName": "Follow-up 2 At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    },
+    {
+      "id": "843d1994-0a3f-4ca1-9092-0387f51527f4",
+      "name": "Follow-ups To Approve",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// One item per follow-up, with the full message\nreturn $('Check Replies And Decide').all().filter(i => i.json.isFollowup).map(i => ({ json: i.json }));"
+      }
+    },
+    {
+      "id": "fefcbffb-0fdf-4de1-b78b-3b9faed982fd",
+      "name": "Start Approval",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        -100
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "FOLLOW_UP_APPROVAL_WORKFLOW_ID"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "6630d2d8-9ef3-4a1b-8c8d-1f4e83877d3d",
+      "name": "Update Pipeline Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Quote No": "={{ $json.quoteNo }}",
+            "Pipeline Status": "={{ $json.pipeline }}",
+            "Last Reply At": "={{ $json.lastReply }}"
+          },
+          "matchingColumns": [
+            "Quote No"
+          ],
+          "schema": [
+            {
+              "id": "Quote No",
+              "displayName": "Quote No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Pipeline Status",
+              "displayName": "Pipeline Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Last Reply At",
+              "displayName": "Last Reply At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every Morning": {
+      "main": [
+        [
+          {
+            "node": "Get Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manually": {
+      "main": [
+        [
+          {
+            "node": "Get Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Config": {
+      "main": [
+        [
+          {
+            "node": "Get Quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Quotes": {
+      "main": [
+        [
+          {
+            "node": "Get Quote Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Quote Items": {
+      "main": [
+        [
+          {
+            "node": "Find Open Quotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Open Quotes": {
+      "main": [
+        [
+          {
+            "node": "Get Email Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Email Thread": {
+      "main": [
+        [
+          {
+            "node": "Check Replies And Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Replies And Decide": {
+      "main": [
+        [
+          {
+            "node": "Is Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Record Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Pipeline Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Follow-ups To Approve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Follow-ups To Approve": {
+      "main": [
+        [
+          {
+            "node": "Start Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "active": false
+}
