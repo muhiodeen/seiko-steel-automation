@@ -1,0 +1,150 @@
+{
+  "name": "PO to Invoice",
+  "nodes": [
+    {
+      "id": "c77b2a97-5e91-43bf-a23c-b0c91d2b4055",
+      "name": "Every 2 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "48f9872a-0a88-4981-8e98-548e3644f544",
+      "name": "Run Manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a9f0d340-b84c-4d6d-9561-05637f899334",
+      "name": "Get Sheets",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/YOUR_GOOGLE_ID/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&ranges=POs!A1%3AL1000&ranges=PO%20Items!A1%3AJ1000&ranges=Invoices!A1%3AK1000&ranges=Items!A1%3AG1000",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "91e51fc0-cd26-4858-8243-4d34b3e6ab08",
+      "name": "Prepare Draft Invoices",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const ITEMS_TAB_ID = 123456789; // replace with the number after gid= in the link to your Items tab\n// Turns POs marked Yes into draft invoices. Refuses anything above the remaining quantity.\nconst t = v => String(v ?? '').trim();\nconst n = v => typeof v === 'number' ? v : (t(v) === '' ? NaN : Number(t(v).replace(/,/g, '')));\nconst [pos, lines, invs, items] = $input.first().json.valueRanges.map(r => (r.values || []).slice(1));\nconst last = (rows, cols) => { let k = 0; rows.forEach((r, i) => { if (cols.some(c => t(r[c]))) k = i + 1; }); return k; };\nconst V = v => ({ userEnteredValue: v === '' || v == null ? {} : typeof v === 'number' ? { numberValue: v } : v.f ? { formulaValue: v.f } : { stringValue: String(v) } });\nconst put = (sheetId, row, col, vals) => ({ updateCells: { start: { sheetId, rowIndex: row, columnIndex: col }, rows: [{ values: vals.map(V) }], fields: 'userEnteredValue' } });\nconst today = new Date(Date.now() + 5 * 36e5).toISOString().slice(0, 10).split('-').reverse().join('-');\nconst round = x => Math.round(x * 1000) / 1000;\n\nlet invRow = last(invs, [1, 2, 4, 5, 7]) + 1, count = invs.filter(r => t(r[1])).length, itemRow = last(items, [0, 1, 2, 3]) + 1;\nconst requests = [];\npos.forEach((p, i) => {\n  if (t(p[9]).toLowerCase() !== 'yes') return;\n  const po = t(p[0]), problems = [];\n  const mine = lines.map((r, k) => ({ r, k })).filter(x => po && t(x.r[0]) === po);\n  const pick = mine.filter(x => t(x.r[9]) !== '' && n(x.r[9]) !== 0);\n  if (!po) problems.push('the PO No is empty');\n  if (pos.filter(q => t(q[0]) === po).length > 1) problems.push('this PO is in the sheet twice');\n  if (!pick.length) problems.push('type a quantity in Invoice Now on the PO Items tab first');\n  const choice = t(p[8]), c = choice.toLowerCase();\n  const company = c === 'bill to' ? t(p[3]) : c === 'ship to' ? t(p[4]) : choice;\n  if (!company) problems.push(choice ? choice + ' is empty for this PO' : 'choose the Company on Invoice');\n  const used = {};\n  for (const { r } of pick) {\n    const line = t(r[1]), q = n(r[9]), rate = n(r[4]), ordered = n(r[6]);\n    const billed = items.filter(x => t(x[5]) === po && t(x[6]) === line).reduce((s, x) => s + (n(x[2]) || 0), 0), left = round(ordered - billed);\n    if (!line || used[line]) problems.push('two items share line number ' + (line || '(empty)')); used[line] = 1;\n    if (!t(r[2])) problems.push('line ' + line + ' has no description');\n    if (!(rate > 0)) problems.push('line ' + line + ' has no rate');\n    if (!(ordered > 0)) problems.push('line ' + line + ' has no ordered quantity');\n    else if (!(q > 0)) problems.push('line ' + line + ' quantity is not a number above 0');\n    else if (q > left) problems.push('line ' + line + ' has only ' + left + ' left, not ' + q);\n  }\n  if (problems.length) { requests.push(put(201, i + 1, 9, [''])); requests.push(put(201, i + 1, 11, ['NOT CREATED: ' + problems.join('; ')])); return; }\n\n  // The sheet numbers invoices by counting companies, so a new invoice always goes in the row after the last one\n  const row = invRow + 1, no = 'SS' + String(++count).padStart(6, '0');\n  if (invs.some(r => t(r[6]) === no && t(r[1]))) { count--; requests.push(put(201, i + 1, 9, [''])); requests.push(put(201, i + 1, 11, ['NOT CREATED: invoice number ' + no + ' is already used'])); return; }\n  requests.push(put(0, invRow, 0, ['Draft', company]));\n  requests.push(put(0, invRow, 4, [today, /^\\d+$/.test(po) ? Number(po) : po, { f: `=IF(B${row}=\"\",\"\",\"SS\"&TEXT(COUNTA(B$2:B${row}),\"000000\"))` }]));\n  requests.push(put(0, invRow, 9, [{ f: `=IF(G${row}=\"\",\"\",SUMIF(Items!$A$2:$A$999,G${row},Items!$E$2:$E$999))` }]));\n  invRow++;\n  for (const { r, k } of pick) {\n    const ir = itemRow + 1;\n    requests.push(put(ITEMS_TAB_ID, itemRow, 0, [no, t(r[2]), n(r[9]), n(r[4]), { f: `=D${ir}*C${ir}` }, /^\\d+$/.test(po) ? Number(po) : po, n(r[1])]));\n    requests.push(put(202, k + 1, 9, ['']));\n    itemRow++;\n  }\n  const flags = t(p[10]);\n  requests.push(put(201, i + 1, 9, ['']));\n  requests.push(put(201, i + 1, 11, ['Draft ' + no + ' created ' + today + (flags ? '. Check the flags first' : '')]));\n});\nreturn requests.length ? [{ json: { body: { requests } } }] : [];\n"
+      }
+    },
+    {
+      "id": "a7e33024-0057-4c6b-8f9f-199cef611bfc",
+      "name": "Save Draft Invoices",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/YOUR_GOOGLE_ID:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 2 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Get Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manually": {
+      "main": [
+        [
+          {
+            "node": "Get Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Sheets": {
+      "main": [
+        [
+          {
+            "node": "Prepare Draft Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Draft Invoices": {
+      "main": [
+        [
+          {
+            "node": "Save Draft Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "active": false
+}

@@ -1,0 +1,85 @@
+{
+  "name": "PO Sheet Setup (run once)",
+  "nodes": [
+    {
+      "id": "17ed204a-3a13-4c46-8fdb-6bb4eb5fb991",
+      "name": "Run Manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "0d97a941-3e01-4dea-b8a3-b8e03242ba30",
+      "name": "PO Tabs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const ITEMS_TAB_ID = 123456789; // replace with the number after gid= in the link to your Items tab\n// Run once only: adds the POs and PO Items tabs\nreturn [{ json: { body: {\"requests\":[{\"addSheet\":{\"properties\":{\"sheetId\":201,\"title\":\"POs\",\"gridProperties\":{\"rowCount\":1000,\"columnCount\":12,\"frozenRowCount\":1}}}},{\"updateCells\":{\"start\":{\"sheetId\":201,\"rowIndex\":0,\"columnIndex\":0},\"rows\":[{\"values\":[{\"userEnteredValue\":{\"stringValue\":\"PO No\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"PO Date\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Revision\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Bill To\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Ship To\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Buyer\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Payment Terms\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"PO Total\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Company on Invoice\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":1,\"green\":0.9,\"blue\":0.5}}},{\"userEnteredValue\":{\"stringValue\":\"Create Invoice\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":1,\"green\":0.9,\"blue\":0.5}}},{\"userEnteredValue\":{\"stringValue\":\"Flags\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Last Result\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}}]}],\"fields\":\"userEnteredValue,userEnteredFormat\"}},{\"repeatCell\":{\"range\":{\"sheetId\":201,\"startRowIndex\":1},\"cell\":{\"userEnteredFormat\":{\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\"}},\"fields\":\"userEnteredFormat(wrapStrategy,verticalAlignment)\"}},{\"repeatCell\":{\"range\":{\"sheetId\":201,\"startRowIndex\":1,\"startColumnIndex\":8,\"endColumnIndex\":9},\"cell\":{\"userEnteredFormat\":{\"backgroundColor\":{\"red\":1,\"green\":0.98,\"blue\":0.88}}},\"fields\":\"userEnteredFormat.backgroundColor\"}},{\"repeatCell\":{\"range\":{\"sheetId\":201,\"startRowIndex\":1,\"startColumnIndex\":9,\"endColumnIndex\":10},\"cell\":{\"userEnteredFormat\":{\"backgroundColor\":{\"red\":1,\"green\":0.98,\"blue\":0.88}}},\"fields\":\"userEnteredFormat.backgroundColor\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":0,\"endIndex\":1},\"properties\":{\"pixelSize\":80},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":1,\"endIndex\":2},\"properties\":{\"pixelSize\":90},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":2,\"endIndex\":3},\"properties\":{\"pixelSize\":70},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":3,\"endIndex\":4},\"properties\":{\"pixelSize\":190},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":4,\"endIndex\":5},\"properties\":{\"pixelSize\":190},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":5,\"endIndex\":6},\"properties\":{\"pixelSize\":150},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":6,\"endIndex\":7},\"properties\":{\"pixelSize\":110},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":7,\"endIndex\":8},\"properties\":{\"pixelSize\":110},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":8,\"endIndex\":9},\"properties\":{\"pixelSize\":190},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":9,\"endIndex\":10},\"properties\":{\"pixelSize\":90},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":10,\"endIndex\":11},\"properties\":{\"pixelSize\":260},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":201,\"dimension\":\"COLUMNS\",\"startIndex\":11,\"endIndex\":12},\"properties\":{\"pixelSize\":220},\"fields\":\"pixelSize\"}},{\"repeatCell\":{\"range\":{\"sheetId\":201,\"startRowIndex\":1,\"startColumnIndex\":7,\"endColumnIndex\":8},\"cell\":{\"userEnteredFormat\":{\"numberFormat\":{\"type\":\"NUMBER\",\"pattern\":\"#,##0.00\"}}},\"fields\":\"userEnteredFormat.numberFormat\"}},{\"setDataValidation\":{\"range\":{\"sheetId\":201,\"startRowIndex\":1,\"startColumnIndex\":8,\"endColumnIndex\":9},\"rule\":{\"condition\":{\"type\":\"ONE_OF_LIST\",\"values\":[{\"userEnteredValue\":\"Bill To\"},{\"userEnteredValue\":\"Ship To\"}]},\"showCustomUi\":true,\"strict\":false}}},{\"setDataValidation\":{\"range\":{\"sheetId\":201,\"startRowIndex\":1,\"startColumnIndex\":9,\"endColumnIndex\":10},\"rule\":{\"condition\":{\"type\":\"ONE_OF_LIST\",\"values\":[{\"userEnteredValue\":\"Yes\"}]},\"showCustomUi\":true,\"strict\":true}}},{\"addConditionalFormatRule\":{\"index\":0,\"rule\":{\"ranges\":[{\"sheetId\":201,\"startRowIndex\":1,\"startColumnIndex\":10,\"endColumnIndex\":11}],\"booleanRule\":{\"condition\":{\"type\":\"CUSTOM_FORMULA\",\"values\":[{\"userEnteredValue\":\"=$K2<>\\\"\\\"\"}]},\"format\":{\"textFormat\":{\"foregroundColor\":{\"red\":0.75,\"green\":0.1,\"blue\":0.1}}}}}}},{\"addConditionalFormatRule\":{\"index\":0,\"rule\":{\"ranges\":[{\"sheetId\":201,\"startRowIndex\":1,\"startColumnIndex\":11,\"endColumnIndex\":12}],\"booleanRule\":{\"condition\":{\"type\":\"CUSTOM_FORMULA\",\"values\":[{\"userEnteredValue\":\"=LEFT($L2,3)=\\\"NOT\\\"\"}]},\"format\":{\"textFormat\":{\"foregroundColor\":{\"red\":0.75,\"green\":0.1,\"blue\":0.1}}}}}}},{\"addSheet\":{\"properties\":{\"sheetId\":202,\"title\":\"PO Items\",\"gridProperties\":{\"rowCount\":1000,\"columnCount\":10,\"frozenRowCount\":1}}}},{\"updateCells\":{\"start\":{\"sheetId\":202,\"rowIndex\":0,\"columnIndex\":0},\"rows\":[{\"values\":[{\"userEnteredValue\":{\"stringValue\":\"PO No\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Line\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Description\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Unit\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Rate\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Promised Date\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Ordered\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"formulaValue\":\"={\\\"Already Invoiced\\\";ARRAYFORMULA(IF(A2:A=\\\"\\\",\\\"\\\",SUMIF(Items!F2:F&\\\"|\\\"&Items!G2:G,A2:A&\\\"|\\\"&B2:B,Items!C2:C)))}\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"formulaValue\":\"={\\\"Remaining\\\";ARRAYFORMULA(IF(A2:A=\\\"\\\",\\\"\\\",G2:G-H2:H))}\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":0.85,\"green\":0.9,\"blue\":0.95}}},{\"userEnteredValue\":{\"stringValue\":\"Invoice Now\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true},\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\",\"backgroundColor\":{\"red\":1,\"green\":0.9,\"blue\":0.5}}}]}],\"fields\":\"userEnteredValue,userEnteredFormat\"}},{\"repeatCell\":{\"range\":{\"sheetId\":202,\"startRowIndex\":1},\"cell\":{\"userEnteredFormat\":{\"wrapStrategy\":\"WRAP\",\"verticalAlignment\":\"MIDDLE\"}},\"fields\":\"userEnteredFormat(wrapStrategy,verticalAlignment)\"}},{\"repeatCell\":{\"range\":{\"sheetId\":202,\"startRowIndex\":1,\"startColumnIndex\":9,\"endColumnIndex\":10},\"cell\":{\"userEnteredFormat\":{\"backgroundColor\":{\"red\":1,\"green\":0.98,\"blue\":0.88}}},\"fields\":\"userEnteredFormat.backgroundColor\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":0,\"endIndex\":1},\"properties\":{\"pixelSize\":80},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":1,\"endIndex\":2},\"properties\":{\"pixelSize\":50},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":2,\"endIndex\":3},\"properties\":{\"pixelSize\":380},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":3,\"endIndex\":4},\"properties\":{\"pixelSize\":80},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":4,\"endIndex\":5},\"properties\":{\"pixelSize\":100},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":5,\"endIndex\":6},\"properties\":{\"pixelSize\":110},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":6,\"endIndex\":7},\"properties\":{\"pixelSize\":80},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":7,\"endIndex\":8},\"properties\":{\"pixelSize\":90},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":8,\"endIndex\":9},\"properties\":{\"pixelSize\":90},\"fields\":\"pixelSize\"}},{\"updateDimensionProperties\":{\"range\":{\"sheetId\":202,\"dimension\":\"COLUMNS\",\"startIndex\":9,\"endIndex\":10},\"properties\":{\"pixelSize\":90},\"fields\":\"pixelSize\"}},{\"repeatCell\":{\"range\":{\"sheetId\":202,\"startRowIndex\":1,\"startColumnIndex\":4,\"endColumnIndex\":5},\"cell\":{\"userEnteredFormat\":{\"numberFormat\":{\"type\":\"NUMBER\",\"pattern\":\"#,##0.00\"}}},\"fields\":\"userEnteredFormat.numberFormat\"}},{\"updateCells\":{\"start\":{\"sheetId\":ITEMS_TAB_ID,\"rowIndex\":0,\"columnIndex\":5},\"rows\":[{\"values\":[{\"userEnteredValue\":{\"stringValue\":\"PO No\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true}}},{\"userEnteredValue\":{\"stringValue\":\"PO Line\"},\"userEnteredFormat\":{\"textFormat\":{\"bold\":true}}}]}],\"fields\":\"userEnteredValue,userEnteredFormat.textFormat\"}}]} } }];"
+      }
+    },
+    {
+      "id": "d1f08c53-d288-4948-bd48-1ec0c0e1f5a2",
+      "name": "Add PO Tabs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/YOUR_GOOGLE_ID:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Run Manually": {
+      "main": [
+        [
+          {
+            "node": "PO Tabs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PO Tabs": {
+      "main": [
+        [
+          {
+            "node": "Add PO Tabs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "active": false
+}

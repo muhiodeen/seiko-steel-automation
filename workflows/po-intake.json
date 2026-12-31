@@ -1,0 +1,461 @@
+{
+  "name": "PO Intake",
+  "nodes": [
+    {
+      "id": "434824fe-dee3-4ee4-83b1-6f9d33f72a1c",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "82734c43-9efa-46d7-a934-1d984f90efd5",
+      "name": "Find Customer PDFs",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 50,
+        "simple": true,
+        "filters": {
+          "q": "from:example-textiles.com filename:pdf newer_than:14d"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "c1ed3034-7e0e-4f4f-b2d8-8cf29638f3c7",
+      "name": "Load One PO by Hand",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        220
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "372f9241-c305-4911-9896-5bbd48da2f45",
+      "name": "PO Number",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        220
+      ],
+      "parameters": {
+        "jsCode": "// To load an older PO: change the number between the quotes, then run this workflow by hand\nconst po = '12345';\nreturn [{ json: { po } }];"
+      }
+    },
+    {
+      "id": "45b1711c-33d1-4130-85c0-b32b693ca9dc",
+      "name": "Find That PO",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        220
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 50,
+        "simple": true,
+        "filters": {
+          "q": "=from:example-textiles.com filename:pdf {{ $json.po }}"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "fbaba949-0dde-41df-a893-910322de9bd7",
+      "name": "New Emails Only",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Emails already handled are remembered here, so each one is read once\nconst mem = $getWorkflowStaticData('global'); mem.seen = mem.seen || [];\nconst byHand = $('Find That PO').isExecuted;\nconst ids = [...new Set($input.all().map(i => i.json.id).filter(Boolean))];\nreturn ids.filter(id => byHand || !mem.seen.includes(id)).map(id => ({ json: { id } }));"
+      }
+    },
+    {
+      "id": "4c72dfef-9ad4-4981-a616-17c417192fbf",
+      "name": "Get Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "get",
+        "messageId": "={{ $json.id }}",
+        "simple": false,
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "9027d8e1-f014-4fdc-9b90-e1c40bc25bdd",
+      "name": "One PDF Each",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const out = [], seen = new Set();\nconst byHand = $('PO Number').isExecuted ? $('PO Number').first().json.po : '';\nfor (const i of $input.all()) for (const b of Object.values(i.binary || {})) {\n  if (!/\\.pdf$/i.test(b.fileName || '') && b.mimeType !== 'application/pdf') continue;\n  const id = b.fileName + '|' + b.fileSize;\n  if (!seen.has(id)) { seen.add(id); out.push({ json: { file: b.fileName, subject: i.json.subject || '', only: byHand }, binary: { data: b } }); }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "2677adff-4c9e-4305-90b5-432eedb7a6a0",
+      "name": "Read PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "d793b017-0a00-46b4-9512-fff237bc1ec4",
+      "name": "Read PO",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Reads the regular customer's purchase order with fixed rules. No AI is used.\nconst num = s => Number(String(s ?? '').replace(/,/g, ''));\nconst MON = { JAN: '01', FEB: '02', MAR: '03', APR: '04', MAY: '05', JUN: '06', JUL: '07', AUG: '08', SEP: '09', OCT: '10', NOV: '11', DEC: '12' };\nconst dmy = s => { const m = /^(\\d{1,2})-([A-Za-z]{3})-(\\d{2}|\\d{4})$/.exec(String(s || '').trim()); return m && MON[m[2].toUpperCase()] ? m[1].padStart(2, '0') + '-' + MON[m[2].toUpperCase()] + '-' + (m[3].length === 2 ? '20' + m[3] : m[3]) : ''; };\nconst MONEY = /^[\\d,]+\\.\\d{2}$/, RATE = /^[\\d,]+\\.\\d{3}$/;\n\n// Long names wrap onto several lines. A new item starts where the next word would still have fitted on the line above.\nfunction splitNames(lines, n) {\n  if (lines.length === n) return { names: lines, sure: true };\n  if (n === 1) return { names: [lines.join(' ')], sure: true };\n  const width = Math.max(...lines.map(l => l.length)), out = [[lines[0]]];\n  for (let i = 1; i < lines.length; i++) {\n    const fits = lines[i - 1].length + 1 + lines[i].split(' ')[0].length <= width - 6;\n    if (fits) out.push([lines[i]]); else out[out.length - 1].push(lines[i]);\n  }\n  const names = out.map(a => a.join(' '));\n  return names.length === n ? { names, sure: true } : { names: Array.from({ length: n }, (_, i) => names[i] || 'See PO'), sure: false };\n}\n\n// Layout 1: the older PO form\nfunction layoutOne(text) {\n  const items = [], flags = [];\n  for (const page of text.split(/(?=Example Textiles Ltd\\nPURCHASE ORDER\\n)/)) {\n    const end = page.indexOf('\\nItem Description Quantity');\n    if (end < 0) continue;\n    const top = page.slice(0, end), sup = top.lastIndexOf('\\nSupplier:');\n    const ap = top.lastIndexOf('\\nAPPROVED\\n');\n    // Without the APPROVED stamp, the items start after the supplier block and the buyer's email\n    const body = ap >= 0 ? top.slice(ap + 10) : top.slice(sup).replace(/^[\\s\\S]*?\\nPakistan\\n[^\\n]*\\n/, '');\n    const L = body.split('\\n').map(s => s.trim()).filter(Boolean);\n    const dates = page.slice(end).split('\\n').filter(s => /^\\d{2}-[A-Z]{3}-\\d{4}$/.test(s.trim())).map(dmy);\n    const one = /^([\\s\\S]*?)\\s*(?<![\\d.,])([\\d,]+\\.\\d{2}) ?([A-Za-z][\\w. ]*?)\\s*\\n([\\d,]+\\.\\d{3})\\n([\\s\\S]*?)(?<![\\d.,])([\\d,]+\\.\\d{2})(\\d+)$/.exec(L.join('\\n'));\n    const found = [];\n    if (one) found.push({ line: +one[7], name: one[1].split('\\n').join(' '), qty: num(one[2]), unit: one[3].trim(), rate: num(one[4]), amount: num(one[6]) });\n    else {\n      const r = L.findIndex(s => RATE.test(s)), n = L.filter(s => RATE.test(s)).length;\n      const q = L.slice(r - 2 * n, r - n), u = L.slice(r - n, r), rates = L.slice(r, r + n), nos = L.slice(-n), am = L.slice(-2 * n, -n);\n      if (!n || r < 3 * n || !q.every(s => MONEY.test(s)) || !rates.every(s => RATE.test(s)) || !am.every(s => MONEY.test(s)) || !nos.every(s => /^\\d+$/.test(s))) { flags.push('Could not read the items: type them by hand'); continue; }\n      const s = splitNames(L.slice(0, r - 2 * n), n);\n      if (!s.sure) flags.push('Check the item names against the PO');\n      for (let i = 0; i < n; i++) found.push({ line: +nos[i], name: s.names[i], qty: num(q[i]), unit: u[i], rate: num(rates[i]), amount: num(am[i]) });\n    }\n    found.forEach((f, i) => { f.promised = dates[i] || ''; items.push(f); });\n  }\n  const head = /\\nPO Date\\n(\\d+)\\n(\\S+)\\n(\\d+)\\n(?:\\d{2}-[A-Z]{3}-\\d{2,4}\\n)?([^\\n]*)\\nPO No\\./.exec(text) || [];\n  const place = k => { const m = new RegExp('\\\\n' + k + ' To:\\\\n([^\\\\n]+)\\\\n([^\\\\n]+)').exec(text); return m ? m[1].trim() + ', ' + m[2].trim().replace(/\\.$/, '') : ''; };\n  const total = /([\\d,]+\\.\\d{2})Total Value:/.exec(text), tax = /Add Sales Tax @ ?([\\d.]+)/.exec(text);\n  return { po: head[1], date: dmy(head[2]), rev: head[3] || '0', buyer: head[4] || '', bill: place('Bill'), ship: place('Ship'), terms: (/Payment Terms: ?([^\\n]*)/.exec(text) || [])[1] || '', total: total ? num(total[1]) : null, tax: tax ? +tax[1] : 0, approved: /\\nAPPROVED\\n/.test(text), items, flags };\n}\n\n// Layout 2: the newer PO form\nfunction layoutTwo(text) {\n  const flags = [], items = [];\n  const re = /\\n\\S[^\\n]*? ([A-Za-z.]+) (\\d{2}-[A-Za-z]{3}-\\d{4}) ([\\d,]+\\.\\d{2}) ([\\d,]+\\.\\d{2,3}) ?\\n([\\d,]+\\.\\d{2,3})\\n(\\d+)\\n([\\s\\S]*?)\\n[A-Z]{3}(?=\\n)/g;\n  for (const m of text.matchAll(re)) items.push({ line: +m[6], name: m[7].split('\\n').map(s => s.trim()).join(' '), qty: num(m[3]), unit: m[1], rate: num(m[4]), amount: num(m[5]), promised: dmy(m[2]) });\n  if (!items.length) flags.push('Could not read the items: type them by hand');\n  const head = /\\n0*(\\d{4,})\\n(\\d{2}-[A-Za-z]{3}-\\d{4})\\n([^\\n]*)\\n/.exec(text) || [];\n  const ship = /\\nItem\\n([^\\n]+)\\n([^\\n]+)/.exec(text), t = /Total Value Inc\\. S\\.Tax @[^\\n]*\\nOther Charges:\\n([\\d,.]+)\\n/.exec(text), tax = /Add Sales Tax @ ?([\\d.]+)/.exec(text);\n  const buyer = (head[3] || '').split(/[._]/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(' ');\n  return { po: head[1], date: dmy(head[2]), rev: '0', buyer, bill: 'Example Textiles Ltd', ship: ship ? ship[1].trim() + ', ' + ship[2].trim() : '', terms: (/\\n(\\d+ Days[^\\n]*)/i.exec(text) || [])[1] || '', total: t ? num(t[1]) : null, tax: tax ? +tax[1] : 0, approved: /\\nApproved\\n/.test(text) && !/\\nNot Approved\\n/.test(text), items, flags };\n}\n\nfunction readPO(raw, fileName, subject) {\n  const text = '\\n' + String(raw || '').replace(/\\r/g, '').split('\\n').map(s => s.trim()).join('\\n');\n  if (!/PURCHASE ORDER/.test(text)) {\n    // A scanned PO has no text at all. Record it only when the email or file clearly names a PO number.\n    const m = /\\bP\\.?O\\b\\D{0,12}(\\d{4,8})\\b/i.exec(subject || '') ;\n    if (text.replace(/\\s/g, '').length > 20 || !m) return null;\n    return { po: m[1], date: '', rev: '', buyer: '', bill: '', ship: '', terms: '', total: null, items: [], flags: ['Scanned PDF: type this PO and its items by hand'] };\n  }\n  const p = /PURCHASE ORDER -/.test(text) ? layoutTwo(text) : layoutOne(text);\n  if (!p.po) { const m = /(\\d{4,8})/.exec(fileName || ''); p.po = m ? m[1] : ''; p.flags.push('Check the PO number'); }\n  const cents = n => Math.round(n * 100), sum = p.items.reduce((s, i) => s + i.amount, 0);\n  if (p.items.some(i => cents(i.qty * i.rate) !== cents(i.amount))) p.flags.push('Quantity x rate does not match the amount on a line');\n  if (p.items.length && (p.total === null || cents(sum) !== cents(p.total))) p.flags.push('Items do not add up to the PO total: check for missing items');\n  if (!p.approved) p.flags.push('PO is marked Not Approved');\n  if (p.tax > 0) p.flags.push('PO has ' + p.tax + '% sales tax: your invoice has no tax line');\n  if (p.items.some(i => /\\?/.test(i.name))) p.flags.push('The PO shows ? in place of some symbols: fix the item name');\n  if (!p.date) p.flags.push('Check the PO date');\n  return p.po ? p : null;\n}\n\nconst files = $('One PDF Each').all(), out = [];\n$input.all().forEach((i, k) => {\n  const f = files[k].json, p = readPO(i.json.text, f.file, f.subject);\n  if (p && (!f.only || f.only === p.po)) out.push({ json: p });\n});\nreturn out.length ? out : [{ json: {} }];"
+      }
+    },
+    {
+      "id": "4a6e0d63-8c0f-4971-8f7f-3e5e44cb3bd7",
+      "name": "Get PO Sheet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/YOUR_GOOGLE_ID/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&ranges=POs!A1%3AL1000&ranges=PO%20Items!A1%3AJ1000",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "69690dc8-5081-4eff-a6cd-a3fe55596ea8",
+      "name": "Prepare Rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const t = v => String(v ?? '').trim();\nconst tabs = $('Get PO Sheet').first().json.valueRanges.map(r => (r.values || []).slice(1));\nconst poRows = tabs[0], itemRows = tabs[1];\nconst last = (rows, cols) => { let n = 0; rows.forEach((r, i) => { if (cols.some(c => t(r[c]))) n = i + 1; }); return n; };\nconst cell = v => ({ userEnteredValue: v === '' || v == null ? {} : typeof v === 'number' ? { numberValue: v } : { stringValue: String(v) } });\nconst put = (sheetId, row, col, vals) => ({ updateCells: { start: { sheetId, rowIndex: row, columnIndex: col }, rows: [{ values: vals.map(cell) }], fields: 'userEnteredValue' } });\nlet nextPo = last(poRows, [0]) + 1, nextItem = last(itemRows, [0, 2]) + 1;\nconst today = new Date(Date.now() + 5 * 36e5).toISOString().slice(0, 10).split('-').reverse().join('-');\nconst requests = [], done = {}, added = [];\nconst key = items => items.map(i => [i.line, i.qty, i.rate].join('x')).sort().join('|');\n\nfor (const { json: p } of $('Read PO').all()) {\n  if (!p.po) continue;\n  const at = poRows.findIndex(r => t(r[0]) === p.po);\n  if (done[p.po]) continue;               // same PO attached twice\n  if (at >= 0) {                          // already in the sheet: never overwrite, only flag real changes\n    const r = poRows[at], mine = itemRows.filter(x => t(x[0]) === p.po).map(x => ({ line: Number(x[1]), qty: Number(x[6]), rate: Number(x[4]) }));\n    if (!p.items.length) continue;\n    const old = t(r[10]); let flags = old;\n    const newer = Number(p.rev || 0) > Number(r[2] || 0), diff = key(mine) !== key(p.items);\n    if (newer || diff) { const note = 'CHANGED PO received: revision ' + (p.rev || 0) + ', total ' + (p.total ?? '?') + '. Compare it with this sheet'; if (!old.includes(note)) flags = [note, old].filter(Boolean).join(' | '); }\n    else if (p.approved) flags = old.split(' | ').filter(f => f !== 'PO is marked Not Approved').join(' | ');\n    if (flags !== old) { requests.push(put(201, at + 1, 10, [flags])); done[p.po] = 1; }\n    continue;\n  }\n  done[p.po] = 1; added.push(p.po);\n  requests.push(put(201, nextPo++, 0, [Number(p.po), p.date, p.rev === '' ? '' : Number(p.rev), p.bill, p.ship, p.buyer, p.terms, p.total, '', '', p.flags.join(' | '), 'Added ' + today]));\n  for (const i of p.items) requests.push(put(202, nextItem++, 0, [Number(p.po), i.line, i.name, i.unit, i.rate, i.promised, i.qty]));\n}\nreturn [{ json: { save: requests.length > 0, added, body: { requests } } }];\n"
+      }
+    },
+    {
+      "id": "dff92a0e-bec5-403f-93e6-68483d6f410a",
+      "name": "Anything To Save",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a0aea6e0-6bbd-4799-ab6a-60cb78a1171f",
+              "leftValue": "={{ $json.save }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "20a6cb40-2bfb-4cb2-af90-b8cbbd101140",
+      "name": "Save PO",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/YOUR_GOOGLE_ID:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    },
+    {
+      "id": "4bd06ff8-d02f-441a-a047-808e4f39b290",
+      "name": "Remember Emails",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Only after the sheet is saved, so a failed run is tried again\nconst mem = $getWorkflowStaticData('global');\nmem.seen = [...new Set([...(mem.seen || []), ...$('New Emails Only').all().map(i => i.json.id)])].slice(-500);\nreturn [{ json: { added: $('Prepare Rows').first().json.added } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Find Customer PDFs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Customer PDFs": {
+      "main": [
+        [
+          {
+            "node": "New Emails Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load One PO by Hand": {
+      "main": [
+        [
+          {
+            "node": "PO Number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PO Number": {
+      "main": [
+        [
+          {
+            "node": "Find That PO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find That PO": {
+      "main": [
+        [
+          {
+            "node": "New Emails Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New Emails Only": {
+      "main": [
+        [
+          {
+            "node": "Get Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Email": {
+      "main": [
+        [
+          {
+            "node": "One PDF Each",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One PDF Each": {
+      "main": [
+        [
+          {
+            "node": "Read PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PDF": {
+      "main": [
+        [
+          {
+            "node": "Read PO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PO": {
+      "main": [
+        [
+          {
+            "node": "Get PO Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get PO Sheet": {
+      "main": [
+        [
+          {
+            "node": "Prepare Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Rows": {
+      "main": [
+        [
+          {
+            "node": "Anything To Save",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything To Save": {
+      "main": [
+        [
+          {
+            "node": "Save PO",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Remember Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save PO": {
+      "main": [
+        [
+          {
+            "node": "Remember Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "active": false
+}
