@@ -1,0 +1,637 @@
+{
+  "name": "Outreach Approval",
+  "nodes": [
+    {
+      "id": "51aea432-919f-4e76-abab-1bf8b39e531a",
+      "name": "Email Due",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "eaf073df-1684-4d98-b144-0ad40e99bf38",
+      "name": "Ask Approval",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "sendAndWait",
+        "sendTo": "you@example.com",
+        "subject": "=Approve {{ $json.step }} for {{ $json.leadNo }} - {{ $json.company }}",
+        "message": "=This email will be sent to {{ $json.to }}:\n\n{{ $json.html.replace(/<a href=\"([^\"]+)\">([^<]*)<\\/a>/g, '$2 $1').replace(/<br>/g, '\\n').replace(/<\\/p>/g, '\\n\\n').replace(/<[^>]+>/g, '') }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Send",
+            "disapproveLabel": "Don't send"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 3,
+              "resumeUnit": "days"
+            }
+          }
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail - Approvals"
+        }
+      }
+    },
+    {
+      "id": "7b2b5cc0-9068-4a6d-a5c2-db87316190e5",
+      "name": "Approved",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4e142888-53d8-40c3-bbe6-459e05612660",
+              "leftValue": "={{ $json.data?.approved === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9e22c542-fcd0-4d02-beb5-bfb4ac3b9f97",
+      "name": "Get Do Not Contact",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "DO_NOT_CONTACT_TAB_ID"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "3709a0d8-d63c-4850-823a-246a91515dd6",
+      "name": "Get Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "LEADS_TAB_ID"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "fc9de04f-5104-4cfb-acdb-76165b14421a",
+      "name": "Still Allowed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Approval can come days later, so check again before sending\nconst today = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' }).replace(/\\//g, '-');\nconst day = s => { const m = /^(\\d{1,2})[-\\/](\\d{1,2})[-\\/](\\d{4})$/.exec(String(s || '').trim()); return m ? Date.UTC(+m[3], m[2] - 1, +m[1]) / 864e5 : null; };\nconst now = day(today);\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');\nconst v = (r, k) => String(r[k] ?? '').trim();\nconst is = (r, k, x) => v(r, k).toLowerCase() === x;\nconst mail = s => /^[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;]+$/.test(s);\n// Do Not Contact: match on phone (last 10 digits) or email\nconst tail = s => String(s || '').split(/[\\/;]/).map(p => p.replace(/ext.*$/i, '').replace(/\\D/g, '').slice(-9)).filter(p => p.length === 9);\nconst blocked = new Set($('Get Do Not Contact').all().flatMap(r => [...tail(r.json.Phone), v(r.json, 'Email').toLowerCase()]).filter(Boolean));\nconst stop = r => is(r, 'Permission', 'no') || is(r, 'Stage', 'not interested') || blocked.has(v(r, 'Email').toLowerCase()) || tail(r.Phone).some(p => blocked.has(p));\nconst f = $('Email Due').first().json, r = $('Get Leads').all().map(i => i.json).find(x => x['Lead No'] === f.leadNo);\nif (!r || stop(r) || !is(r, 'Permission', 'yes') || v(r, 'Email').toLowerCase() !== f.to.toLowerCase()) return [];\nif (f.step === 'intro' ? v(r, 'Intro Sent') : !is(r, 'Stage', 'intro sent')) return [];\nreturn [{ json: { ...f, isIntro: f.step === 'intro' } }];"
+      }
+    },
+    {
+      "id": "98ecb485-8d9f-4e42-bb63-c51bbe323698",
+      "name": "Is Introduction",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "056b3f48-30f9-439f-be23-99a1eb5cd6b3",
+              "leftValue": "={{ $json.isIntro }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f82c1423-0db4-4909-9502-abb888449d32",
+      "name": "Send Introduction",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        -200
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false,
+          "replyTo": "sales@seikosteel.com"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "db889e79-a85c-4a04-a0fb-0f0458f988c9",
+      "name": "Record Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1760,
+        -200
+      ],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "LEADS_TAB_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Lead No": "={{ $('Email Due').first().json.leadNo }}",
+            "Stage": "Intro sent",
+            "Intro Sent": "={{ $now.setZone('Asia/Karachi').toFormat('dd-MM-yyyy') }}",
+            "Follow-up Count": "0",
+            "Thread ID": "={{ $('Send Introduction').first().json.threadId }}"
+          },
+          "matchingColumns": [
+            "Lead No"
+          ],
+          "schema": [
+            {
+              "id": "Lead No",
+              "displayName": "Lead No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Stage",
+              "displayName": "Stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Intro Sent",
+              "displayName": "Intro Sent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Follow-up Count",
+              "displayName": "Follow-up Count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Thread ID",
+              "displayName": "Thread ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    },
+    {
+      "id": "10a57fab-2364-4f60-9d0a-a98c65151db9",
+      "name": "Get Email Thread",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "resource": "thread",
+        "operation": "get",
+        "threadId": "={{ $json.threadId }}",
+        "simple": false,
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "64732615-7a2b-4b19-a73f-405a76759601",
+      "name": "Still No Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const fromOf = m => m.From || (m.from && (m.from.text || m.from)) || ((m.payload && m.payload.headers) || []).filter(h => /^from$/i.test(h.name)).map(h => h.value)[0] || '';\nconst ours = f => /seikosteel/i.test(f), bounce = f => /mailer-daemon|postmaster/i.test(f);\nconst f = $('Email Due').first().json, msgs = $input.first().json.messages;\nif (!Array.isArray(msgs) || !msgs.length) throw new Error('Could not read the email thread for ' + f.leadNo + ', so nothing was sent.');\nreturn msgs.map(fromOf).map(String).some(x => x && !ours(x)) ? [] : [{ json: f }];"
+      }
+    },
+    {
+      "id": "ed44f11d-40bf-4356-a975-08b84d679588",
+      "name": "Prepare Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {
+          "sendTo": "={{ $json.to }}",
+          "threadId": "={{ $json.threadId }}"
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "f0fd0ad4-07a2-411c-a5f8-bcb763032c35",
+      "name": "Send Follow-up",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/drafts/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $json.id }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "651bec63-587a-4370-b482-5b3c5694f70c",
+      "name": "Was Introduction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        140
+      ],
+      "parameters": {
+        "jsCode": "const f = $('Email Due').first().json;\nreturn f.step === 'intro' ? [{ json: f }] : [];"
+      }
+    },
+    {
+      "id": "fa737cc3-091d-411e-aad6-82cdc1f05fcc",
+      "name": "Mark Not Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        880,
+        140
+      ],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "LEADS_TAB_ID"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Lead No": "={{ $json.leadNo }}",
+            "Stage": "Not sent"
+          },
+          "matchingColumns": [
+            "Lead No"
+          ],
+          "schema": [
+            {
+              "id": "Lead No",
+              "displayName": "Lead No",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Stage",
+              "displayName": "Stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Email Due": {
+      "main": [
+        [
+          {
+            "node": "Ask Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Approval": {
+      "main": [
+        [
+          {
+            "node": "Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved": {
+      "main": [
+        [
+          {
+            "node": "Get Do Not Contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Was Introduction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Was Introduction": {
+      "main": [
+        [
+          {
+            "node": "Mark Not Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Do Not Contact": {
+      "main": [
+        [
+          {
+            "node": "Get Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads": {
+      "main": [
+        [
+          {
+            "node": "Still Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still Allowed": {
+      "main": [
+        [
+          {
+            "node": "Is Introduction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Introduction": {
+      "main": [
+        [
+          {
+            "node": "Send Introduction",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get Email Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Introduction": {
+      "main": [
+        [
+          {
+            "node": "Record Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Email Thread": {
+      "main": [
+        [
+          {
+            "node": "Still No Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still No Reply": {
+      "main": [
+        [
+          {
+            "node": "Prepare Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "active": false
+}

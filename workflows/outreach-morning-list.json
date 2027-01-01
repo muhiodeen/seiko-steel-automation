@@ -1,0 +1,288 @@
+{
+  "name": "Outreach Morning List",
+  "nodes": [
+    {
+      "id": "e7974e62-e9ae-48ef-9b52-102ef117d832",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -220,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "870f1241-89b3-4a84-a761-fe2c84a2fcd6",
+      "name": "Is It Time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// The Mac may sleep, so check often and decide here instead of relying on an exact clock time\nconst k = new Date(Date.now() + 5 * 36e5), date = k.toISOString().slice(0, 10), hour = k.getUTCHours(), wd = k.getUTCDay(); // Pakistan time\nconst done = $getWorkflowStaticData('global');\nreturn wd === 0 || hour < 9 || hour >= 18 || done.list === date ? [] : $input.all();"
+      }
+    },
+    {
+      "id": "3810c869-b3f6-42d5-8fc6-0b0600ffa1b3",
+      "name": "Run Manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "abbf0ee5-33f8-420a-902d-ad0361ae1303",
+      "name": "Get Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "CONFIG_TAB_ID"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "8d742e41-d5fc-488d-b7a9-4526e2c71f33",
+      "name": "Get Do Not Contact",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "DO_NOT_CONTACT_TAB_ID"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "cc428e12-0659-4a3d-8e6b-f17a87a0c2ac",
+      "name": "Get Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "LEADS_TAB_ID"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "361a67d1-2562-41b6-b17e-6b6fdc788372",
+      "name": "Build Today List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const cfg = {};\nfor (const r of $('Get Config').all()) if (r.json.Setting) cfg[r.json.Setting] = String(r.json.Value ?? '').trim();\nconst today = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' }).replace(/\\//g, '-');\nconst day = s => { const m = /^(\\d{1,2})[-\\/](\\d{1,2})[-\\/](\\d{4})$/.exec(String(s || '').trim()); return m ? Date.UTC(+m[3], m[2] - 1, +m[1]) / 864e5 : null; };\nconst now = day(today);\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');\nconst v = (r, k) => String(r[k] ?? '').trim();\nconst is = (r, k, x) => v(r, k).toLowerCase() === x;\nconst mail = s => /^[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;]+$/.test(s);\n// Do Not Contact: match on phone (last 10 digits) or email\nconst tail = s => String(s || '').split(/[\\/;]/).map(p => p.replace(/ext.*$/i, '').replace(/\\D/g, '').slice(-9)).filter(p => p.length === 9);\nconst blocked = new Set($('Get Do Not Contact').all().flatMap(r => [...tail(r.json.Phone), v(r.json, 'Email').toLowerCase()]).filter(Boolean));\nconst stop = r => is(r, 'Permission', 'no') || is(r, 'Stage', 'not interested') || blocked.has(v(r, 'Email').toLowerCase()) || tail(r.Phone).some(p => blocked.has(p));\nconst leads = $('Get Leads').all().map(i => i.json).filter(r => v(r, 'Company'));\nconst max = Number(cfg.DAILY_LIST) || 10, maxWa = Number(cfg.WHATSAPP_PER_DAY) || 0;\nconst fresh = r => (v(r, 'Stage') || 'New') === 'New' && !v(r, 'Permission') && !v(r, 'First Contact');\nconst open = leads.filter(r => !stop(r));\n// Call-backs that are due come first\nconst back = open.filter(r => { const d = day(v(r, 'Call Again On')); return d !== null && d <= now && !is(r, 'Permission', 'yes'); });\n// Then new companies, largest first, one unit per group and never a group already contacted\nconst used = new Set(leads.filter(r => !fresh(r)).map(r => v(r, 'Group') || v(r, 'Company')));\nconst pick = [...back].slice(0, max); let wa = 0;\nconst kind = r => { if (v(r, 'WhatsApp Link') && wa < maxWa) { wa++; return 'WhatsApp'; } return 'Call'; };\nconst rows = pick.map(r => ({ r, how: 'Call', why: 'Call-back due' }));\n// and take turns between sectors, so every morning is a mix\nconst rank = p => ({ A: 0, B: 1, C: 2 })[p] ?? 3, by = {};\nfor (const r of open.filter(fresh).sort((a, b) => rank(v(a, 'Priority')) - rank(v(b, 'Priority')) || (Number(b.Workers) || 0) - (Number(a.Workers) || 0))) {\n  const g = v(r, 'Group') || v(r, 'Company'); if (used.has(g)) continue; used.add(g);\n  (by[v(r, 'Sector') || 'Other'] ||= []).push(r);\n}\n// Sectors contacted least so far go first\nconst done = {}; for (const r of leads) if (!fresh(r)) { const s = v(r, 'Sector') || 'Other'; done[s] = (done[s] || 0) + 1; }\nwhile (rows.length < max) {\n  const s = Object.keys(by).filter(k => by[k].length).sort((a, b) => (done[a] || 0) - (done[b] || 0))[0]; if (!s) break;\n  done[s] = (done[s] || 0) + 1; const r = by[s].shift(); rows.push({ r, how: kind(r), why: '' });\n}\nif (!rows.length) return [{ json: { subject: 'Outreach ' + today + ': no companies left to contact', html: '<p>Add new companies to the Leads tab.</p>', count: 0 } }];\nconst msg = r => encodeURIComponent(String(cfg.FIRST_MESSAGE || '').replace('{items}', v(r, 'Suggest') || 'office furniture, lockers, cabinets, racks and tables'));\nconst td = s => '<td style=\"border:1px solid #ccc;padding:7px 10px;vertical-align:top\">' + s + '</td>';\nconst line = ({ r, how, why }) => '<tr>' + td(esc(r['Lead No'])) + td('<b>' + esc(r.Company) + '</b>' + (r.Sector ? '<br><i>' + esc(r.Sector) + '</i>' : '') + '<br>' + esc(r.Area) + (r.Workers ? '<br>' + Number(r.Workers).toLocaleString('en-US') + ' workers' : '') + (r['Contact Name'] ? '<br>Ask for ' + esc(r['Contact Name']) : ''))\n  + td(how === 'WhatsApp' ? '<a href=\"' + esc(v(r, 'WhatsApp Link')) + '?text=' + msg(r) + '\"><b>Open WhatsApp</b></a>' : '<b>Call</b>') + td(esc(r.Phone)) + td((v(r, 'Suggest') ? '<b>Offer:</b> ' + esc(r.Suggest) + '<br>' : '') + esc([why, r.Notes].filter(Boolean).join('. '))) + '</tr>';\nconst html = '<p>Today: ' + rows.length + ' companies.</p><table style=\"border-collapse:collapse;font-family:Arial;font-size:13px\"><tr>' + ['No', 'Company', 'How', 'Phone', 'Notes'].map(h => '<th style=\"border:1px solid #ccc;padding:7px 10px;text-align:left;background:#eee\">' + h + '</th>').join('') + '</tr>' + rows.map(line).join('') + '</table>'\n  + '<p><b>On a call, say:</b> \"Assalam o Alaikum, this is (your name) from Seiko Steel, Faisalabad. We make steel furniture and storage, like (read the Offer items). Who handles purchasing there, and may I email them our catalogue?\"</p>'\n  + '<p><b>Then update the sheet:</b> set Stage to Contacted. When they answer, set Permission to Yes and add the email, or No. To be reminded, fill Call Again On (like ' + today + ').</p>'\n  + '<p><a href=\"https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_ID/edit\">Open the Outreach sheet</a></p>';\nreturn [{ json: { subject: 'Outreach ' + today + ': ' + rows.length + ' companies to contact', html, count: rows.length } }];"
+      }
+    },
+    {
+      "id": "12a85a6c-f0f0-4879-b2b4-86cb5dcaec4c",
+      "name": "Email Today List",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail - Approvals"
+        }
+      }
+    },
+    {
+      "id": "a1c1c91a-ae5f-416f-9412-bfd7687d58be",
+      "name": "Remember Sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const k = new Date(Date.now() + 5 * 36e5), date = k.toISOString().slice(0, 10), hour = k.getUTCHours(), wd = k.getUTCDay(); // Pakistan time\n$getWorkflowStaticData('global').list = date;\nreturn $input.all();"
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Is It Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is It Time": {
+      "main": [
+        [
+          {
+            "node": "Get Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Today List": {
+      "main": [
+        [
+          {
+            "node": "Remember Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manually": {
+      "main": [
+        [
+          {
+            "node": "Get Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Config": {
+      "main": [
+        [
+          {
+            "node": "Get Do Not Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Do Not Contact": {
+      "main": [
+        [
+          {
+            "node": "Get Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads": {
+      "main": [
+        [
+          {
+            "node": "Build Today List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Today List": {
+      "main": [
+        [
+          {
+            "node": "Email Today List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "active": false
+}

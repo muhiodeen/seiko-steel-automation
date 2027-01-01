@@ -1,0 +1,204 @@
+{
+  "name": "Outreach Weekly Report",
+  "nodes": [
+    {
+      "id": "08133b9e-31af-4aa2-b1df-b70309ee2806",
+      "name": "Every 30 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -220,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b4fb8652-201e-4ec5-819f-fe267517cd50",
+      "name": "Is It Time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// The Mac may sleep, so check often and decide here instead of relying on an exact clock time\nconst k = new Date(Date.now() + 5 * 36e5), date = k.toISOString().slice(0, 10), hour = k.getUTCHours(), wd = k.getUTCDay(); // Pakistan time\nconst mon = new Date(k.getTime() - ((wd + 6) % 7) * 864e5).toISOString().slice(0, 10);\nconst done = $getWorkflowStaticData('global');\nreturn wd === 0 || hour < 9 || hour >= 18 || done.week === mon ? [] : $input.all();"
+      }
+    },
+    {
+      "id": "2d4755ad-2f9a-4b0d-8e2c-f313f93d4038",
+      "name": "Run Manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4f8eec43-e3c7-44da-aeda-134f3104598f",
+      "name": "Get Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "id",
+          "value": "LEADS_TAB_ID"
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Google Seiko"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "991e298c-6570-405a-b30b-e3c1e60415d8",
+      "name": "Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const today = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Karachi' }).replace(/\\//g, '-');\nconst day = s => { const m = /^(\\d{1,2})[-\\/](\\d{1,2})[-\\/](\\d{4})$/.exec(String(s || '').trim()); return m ? Date.UTC(+m[3], m[2] - 1, +m[1]) / 864e5 : null; };\nconst now = day(today);\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');\nconst v = (r, k) => String(r[k] ?? '').trim();\nconst is = (r, k, x) => v(r, k).toLowerCase() === x;\nconst mail = s => /^[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;]+$/.test(s);\nconst all = $input.all().map(i => i.json).filter(r => v(r, 'Lead No')), week = k => all.filter(r => { const d = day(v(r, k)); return d !== null && now - d >= 0 && now - d < 7; }).length;\nconst st = (...s) => all.filter(r => s.includes(v(r, 'Stage').toLowerCase())).length, n = f => all.filter(f).length;\nconst contacted = n(r => v(r, 'First Contact')), yes = n(r => is(r, 'Permission', 'yes')), intro = n(r => v(r, 'Intro Sent')), replied = st('replied', 'quoted', 'won'), quoted = st('quoted', 'won'), won = st('won');\nconst pct = (a, b) => b ? ' (' + Math.round(100 * a / b) + '%)' : '';\nconst line = (a, b, c = '') => '<tr><td style=\"padding:4px 18px 4px 0\">' + a + '</td><td style=\"padding-right:18px\"><b>' + b + '</b></td><td>' + c + '</td></tr>';\nreturn [{ json: { subject: 'Outreach report ' + today + ': ' + contacted + ' contacted, ' + yes + ' said yes', html: '<table style=\"font-family:Arial;font-size:14px\"><tr><td></td><td><b>Total</b></td><td><b>Last 7 days</b></td></tr>'\n  + line('Companies contacted', contacted, week('First Contact')) + line('Gave permission', yes + pct(yes, contacted)) + line('Said no', n(r => is(r, 'Permission', 'no') || is(r, 'Stage', 'not interested'))) + line('Introduction emails sent', intro, week('Intro Sent')) + line('Follow-ups prepared', all.reduce((s, r) => s + (Number(r['Follow-up Count']) || 0), 0), week('Last Follow-up'))\n  + line('Replied', replied + pct(replied, intro), week('Last Reply')) + line('Quoted', quoted + pct(quoted, replied)) + line('Won', won + pct(won, quoted)) + line('Not contacted yet', n(r => !v(r, 'First Contact'))) + '</table>' } }];"
+      }
+    },
+    {
+      "id": "3f238e33-373b-40ac-a859-9b935589b851",
+      "name": "Email Report",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "sendTo": "you@example.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "Gmail - Approvals"
+        }
+      }
+    },
+    {
+      "id": "f2a2daa0-5a3e-4e2c-8b26-3d1359b5fe05",
+      "name": "Remember Sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const k = new Date(Date.now() + 5 * 36e5), date = k.toISOString().slice(0, 10), hour = k.getUTCHours(), wd = k.getUTCDay(); // Pakistan time\nconst mon = new Date(k.getTime() - ((wd + 6) % 7) * 864e5).toISOString().slice(0, 10);\n$getWorkflowStaticData('global').week = mon;\nreturn $input.all();"
+      }
+    }
+  ],
+  "connections": {
+    "Every 30 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Is It Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is It Time": {
+      "main": [
+        [
+          {
+            "node": "Get Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Report": {
+      "main": [
+        [
+          {
+            "node": "Remember Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Manually": {
+      "main": [
+        [
+          {
+            "node": "Get Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads": {
+      "main": [
+        [
+          {
+            "node": "Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Report": {
+      "main": [
+        [
+          {
+            "node": "Email Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Karachi"
+  },
+  "pinData": {},
+  "active": false
+}
