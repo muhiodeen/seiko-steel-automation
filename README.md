@@ -1,6 +1,6 @@
 # Seiko Steel: Quote-to-Invoice Automation
 
-Eight [n8n](https://n8n.io) workflows that take a customer request from the inbox to a finished quotation, follow it up, read the purchase order, and produce the invoice. A person approves every message before it reaches a customer.
+Twelve [n8n](https://n8n.io) workflows that take a customer request from the inbox to a finished quotation, follow it up, read the purchase order, and produce the invoice. Four of them find new customers, asking permission first. A person approves every email before it reaches a customer.
 
 Built for **Seiko Steel Furniture House**, a steel furniture manufacturer in Faisalabad, Pakistan, where invoices and quotations were written by hand or rebuilt manually each time.
 
@@ -40,6 +40,20 @@ flowchart LR
 
 The invoice workflow works the same way as the quotation workflow, from its own sheet. Invoices can also be made without a purchase order.
 
+New customers come from the outreach workflows:
+
+```mermaid
+flowchart LR
+  A[(Google Sheet: companies)] --> B[Morning list by email]
+  B --> C[Owner calls or messages by hand]
+  C --> D{Permission given?}
+  D -- No --> E[(Do Not Contact)]
+  D -- Yes --> F[Introduction email with catalogue]
+  F --> G{Owner approves}
+  G --> H[Sent, then up to two follow-ups]
+  H --> I[Reply found: follow-ups stop]
+```
+
 ## The workflows
 
 | File | Starts | What it does |
@@ -52,6 +66,10 @@ The invoice workflow works the same way as the quotation workflow, from its own 
 | `workflows/quote-follow-up.json` | Daily | Finds unanswered quotes and prepares follow-ups |
 | `workflows/follow-up-approval.json` | Called by the follow-up workflow | Asks for approval, checks again for a reply, then sends in the original thread |
 | `workflows/weekly-quote-summary.json` | Mondays | Emails open, won, lost and cold quotes with their values |
+| `workflows/outreach-morning-list.json` | Once a day, after 9 am | Emails the owner a short, mixed list of companies to contact that day |
+| `workflows/outreach-emails.json` | Every 30 minutes in working hours | Prepares introductions and follow-ups, detects replies, keeps the sheet up to date |
+| `workflows/outreach-approval.json` | Called by outreach emails | Asks for approval, checks again that contact is still allowed, then sends |
+| `workflows/outreach-weekly-report.json` | Once a week | Reports contacted, permission given, replied, quoted and won |
 
 `workflows/po-sheet-setup.json` is a helper that runs once to add the two PO tabs to the invoice sheet.
 
@@ -87,6 +105,15 @@ Status moves `Ready` -> `Pending` -> `Generated` -> `Sent`, so a document is not
 - It stops when the customer replies, or when the quote is marked won, lost or skipped.
 - It checks for a reply again just before sending, because approval may come days later.
 
+### Outreach
+
+- **Permission first.** No company is emailed until someone there has agreed and the owner has recorded it. First contact is a call or a WhatsApp message sent by hand, never by the automation.
+- **"No" is final.** Anyone who declines goes to a Do Not Contact list, which is checked by phone and email when the list is made, when an email is prepared, and again just before sending.
+- **One contact per group.** Companies with several units appear once, and the daily list takes turns between sectors.
+- **Low volume.** Daily limits, follow-up days and the first message are settings in the sheet.
+- **Follow-ups stop** when the company replies, declines or the email bounces. A company with no reply is marked `Cold`.
+- **Works on a computer that sleeps.** The daily list and weekly report check often and remember what was sent, instead of relying on an exact clock time.
+
 ## Tools
 
 n8n (self-hosted on Docker), Google Sheets, Google Drive, Gmail, Gotenberg (HTML to PDF), Gemini API, and JavaScript in n8n Code nodes.
@@ -94,15 +121,16 @@ n8n (self-hosted on Docker), Google Sheets, Google Drive, Gmail, Gotenberg (HTML
 ## Setting it up
 
 1. Run n8n and a Gotenberg container on the same Docker network. The workflows call it at `http://gotenberg:3000`.
-2. In n8n, import each file with **Import from file**. Import `follow-up-approval.json` before `quote-follow-up.json`, then select it in the **Start Approval** node.
+2. In n8n, import each file with **Import from file**. Import `follow-up-approval.json` before `quote-follow-up.json`, and `outreach-approval.json` before `outreach-emails.json`, then select each one in the **Start Approval** node.
 3. Create credentials for Google Sheets, Google Drive and Gmail (OAuth2) and attach them to the nodes. For Gemini, create a Header Auth credential named `x-goog-api-key`. Approval emails can use a separate Gmail account, which keeps them out of the sales inbox.
 4. Create the sheets below and select them, and your Drive folder, in the nodes.
 5. Replace `you@example.com` with your approval address. In **Normalize Email** and the two reply checks, replace the Seiko addresses with your own so your messages are not read as customer replies.
 6. In **Read With Rules**, replace `example-textiles.com` and the company name with your regular customer.
 7. For purchase orders: put your sheet ID in the `YOUR_GOOGLE_ID` links and your Items tab number in `ITEMS_TAB_ID`, then run `po-sheet-setup.json` once. Replace `example-textiles.com` with your customer. The PDF rules in **Read PO** fit this customer's layouts, so adapt them to yours.
 8. Put your logo, as a base64 data URI, where the code says `PASTE_LOGO_BASE64_HERE`, and edit the company block at the top of the HTML-building Code node.
-9. Check the time zone in each workflow's settings, because importing may not set it.
-10. Test with your own email address as the customer, then publish the scheduled workflows.
+9. For outreach: edit the company name, introduction text and signature in **Write Introduction**, **Check Replies And Decide** and **Build Today List**. In **Check Replies And Decide** and the approval workflow, replace `seikosteel` with your own domain so your messages are not read as replies. Check the rules on marketing messages in your country.
+10. Check the time zone in each workflow's settings, because importing may not set it.
+11. Test with your own email address as the customer, then publish the scheduled workflows.
 
 ### Sheet columns
 
@@ -115,19 +143,25 @@ n8n (self-hosted on Docker), Google Sheets, Google Drive, Gmail, Gotenberg (HTML
 | Items (invoices) | Invoice No, Item, Qty, Unit Price, Total Price, PO No, PO Line |
 | POs | PO No, PO Date, Revision, Bill To, Ship To, Buyer, Payment Terms, PO Total, Company on Invoice, Create Invoice, Flags, Last Result |
 | PO Items | PO No, Line, Description, Unit, Rate, Promised Date, Ordered, Already Invoiced, Remaining, Invoice Now |
+| Leads (outreach) | Lead No, Company, Group, Area, Phone, WhatsApp Link, Workers, Priority, Contact Name, Email, Permission, Call Again On, Stage, First Contact, Intro Sent, Follow-up Count, Last Follow-up, Last Reply, Thread ID, Notes, Sector, Suggest |
+| Do Not Contact (outreach) | Company, Phone, Email, Date |
+| Config (outreach) | Setting, Value |
 
 Quote No and Invoice No are formulas filled down the sheet.
 
-Config settings: `FOLLOWUP1_DAYS` 7, `FOLLOWUP2_DAYS` 14, `COLD_DAYS` 30, `MODE` approval, `DAILY_CAP` 10, `AI_MODE` test, `GEMINI_MODEL` gemini-3.5-flash-lite.
+Outreach settings: `DAILY_LIST` 10, `WHATSAPP_PER_DAY` 5, `DAILY_EMAIL_CAP` 10, `FOLLOWUP1_DAYS` 4, `FOLLOWUP2_DAYS` 10, `COLD_DAYS` 20, `CATALOGUE_LINK`, and `FIRST_MESSAGE`, where `{items}` becomes the products in the Suggest column.
+
+Quote settings: `FOLLOWUP1_DAYS` 7, `FOLLOWUP2_DAYS` 14, `COLD_DAYS` 30, `MODE` approval, `DAILY_CAP` 10, `AI_MODE` test, `GEMINI_MODEL` gemini-3.5-flash-lite.
 
 ## Privacy
 
-This is a cleaned copy. Credentials, Google file IDs, personal email addresses, phone numbers and the logo were removed or replaced, and the regular customer is a made-up name. No customer data is included.
+This is a cleaned copy. Credentials, Google file IDs, personal email addresses, phone numbers and the logo were removed or replaced, and the regular customer is a made-up name. No customer data or company contact list is included.
 
 ## Limits and next steps
 
 - Intake, follow-up and the weekly summary are new. They were tested with made-up requests and do not have long-term results yet.
 - The PO workflows were tested with a real purchase order, and the PDF rules were checked against both layouts. They have no long-term results yet.
+- Outreach went live in December 2026. The introduction email and daily list were tested, but there are no reply or sales figures yet.
 - Demand intake reads the email text, not attached PDFs or drawings.
 - The schedules run only while the computer hosting n8n is on.
 - Next: delivery challans from the same PO data, and payment reminders.
